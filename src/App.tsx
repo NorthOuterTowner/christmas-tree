@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect, Suspense } from 'react';
+import type { MutableRefObject } from 'react';
 import { Canvas, useFrame, extend } from '@react-three/fiber';
 import {
   OrbitControls,
@@ -18,11 +19,9 @@ import { GestureRecognizer, FilesetResolver, DrawingUtils } from "@mediapipe/tas
 
 // --- 动态生成照片列表 (top.jpg + 1.jpg 到 31.jpg) ---
 const TOTAL_NUMBERED_PHOTOS = 31;
-// 修改：将 top.jpg 加入到数组开头
-const bodyPhotoPaths = [
-  '/photos/top.jpg',
-  ...Array.from({ length: TOTAL_NUMBERED_PHOTOS }, (_, i) => `/photos/${i + 1}.jpg`)
-];
+// top.jpg 单独用于树顶五角星，树身只使用编号照片
+const topPhotoPath = '/photos/top.jpg';
+const bodyPhotoPaths = Array.from({ length: TOTAL_NUMBERED_PHOTOS }, (_, i) => `/photos/${i + 1}.jpg`);
 
 // --- 视觉配置 ---
 const CONFIG = {
@@ -49,9 +48,25 @@ const CONFIG = {
   },
   tree: { height: 22, radius: 9 }, // 树体尺寸
   photos: {
-    // top 属性不再需要，因为已经移入 body
-    body: bodyPhotoPaths
+    top: topPhotoPath,   // 树顶五角星上的照片
+    body: bodyPhotoPaths // 树身拍立得照片
+  },
+  gesture: {
+    // 手掌移动的灵敏度：手掌横向/纵向扫过整个画面时，视角转动的弧度
+    rotateSensitivity: Math.PI * 2, // 左右扫过整个画面 ≈ 转一整圈
+    tiltSensitivity: Math.PI * 0.8, // 上下扫过整个画面 ≈ 俯仰约 145°（会被俯仰角上下限截断）
+    deadZone: 0.002,                // 忽略过小的抖动（归一化坐标）
+    smoothing: 0.5                  // 手掌位置平滑系数 (0~1，越小越平滑)
   }
+};
+
+// --- 手部运动状态：由手势识别写入，由渲染循环消费（使用 ref 避免每帧触发 React 重渲染） ---
+type HandMotion = {
+  lastX: number | null;  // 上一帧平滑后的手掌位置（摄像头原始坐标，0~1）
+  lastY: number | null;
+  pendingAz: number;     // 待应用的水平旋转量（弧度）
+  pendingPolar: number;  // 待应用的俯仰变化量（弧度）
+  active: boolean;       // 当前是否检测到手
 };
 
 // --- Shader Material (Foliage) ---
@@ -330,9 +345,12 @@ const FairyLights = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   );
 };
 
-// --- Component: Top Star (No Photo, Pure Gold 3D Star) ---
+// --- Component: Top Star (Gold 3D Star with top.jpg on both faces) ---
+const STAR_DEPTH = 0.4;
+const STAR_BEVEL = 0.1;
 const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const topTexture = useTexture(CONFIG.photos.top);
 
   const starShape = useMemo(() => {
     const shape = new THREE.Shape();
@@ -347,11 +365,42 @@ const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   }, []);
 
   const starGeometry = useMemo(() => {
-    return new THREE.ExtrudeGeometry(starShape, {
-      depth: 0.4, // 增加一点厚度
-      bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 3,
+    const geo = new THREE.ExtrudeGeometry(starShape, {
+      depth: STAR_DEPTH, // 增加一点厚度
+      bevelEnabled: true, bevelThickness: STAR_BEVEL, bevelSize: STAR_BEVEL, bevelSegments: 3,
     });
+    // 沿 Z 轴居中，便于在正反两面贴照片
+    geo.translate(0, 0, -STAR_DEPTH / 2);
+    return geo;
   }, [starShape]);
+
+  // 星形照片面：UV 按星形外接正方形映射到 0~1，使照片完整铺满星形
+  const photoGeometry = useMemo(() => {
+    const geo = new THREE.ShapeGeometry(starShape);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox!;
+    const size = Math.max(box.max.x - box.min.x, box.max.y - box.min.y);
+    const cx = (box.max.x + box.min.x) / 2; const cy = (box.max.y + box.min.y) / 2;
+    const pos = geo.attributes.position; const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, (pos.getX(i) - cx) / size + 0.5, (pos.getY(i) - cy) / size + 0.5);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  }, [starShape]);
+
+  const photoMaterial = useMemo(() => new THREE.MeshStandardMaterial({
+    map: topTexture,
+    emissive: CONFIG.colors.white,
+    emissiveMap: topTexture,
+    emissiveIntensity: 1.0,
+    roughness: 0.5,
+    metalness: 0,
+    side: THREE.FrontSide,
+  }), [topTexture]);
+
+  // 照片面略微浮出金色星体表面，避免 Z-fighting
+  const photoOffset = STAR_DEPTH / 2 + STAR_BEVEL + 0.01;
 
   // 纯金材质
   const goldMaterial = useMemo(() => new THREE.MeshStandardMaterial({
@@ -374,25 +423,55 @@ const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
     <group ref={groupRef} position={[0, CONFIG.tree.height / 2 + 1.8, 0]}>
       <Float speed={2} rotationIntensity={0.2} floatIntensity={0.2}>
         <mesh geometry={starGeometry} material={goldMaterial} />
+        {/* 正面照片 */}
+        <mesh geometry={photoGeometry} material={photoMaterial} position={[0, 0, photoOffset]} />
+        {/* 背面照片（绕 Y 轴翻转，保证从背面看也是正向） */}
+        <mesh geometry={photoGeometry} material={photoMaterial} position={[0, 0, -photoOffset]} rotation={[0, Math.PI, 0]} />
       </Float>
     </group>
   );
 };
 
 // --- Main Scene Experience ---
-const Experience = ({ sceneState, rotationSpeed }: { sceneState: 'CHAOS' | 'FORMED', rotationSpeed: number }) => {
+const MIN_POLAR_ANGLE = Math.PI / 6;   // 视角最高（俯视）
+const MAX_POLAR_ANGLE = Math.PI / 1.7; // 视角最低（仰视）
+
+const Experience = ({ sceneState, handMotion, handActive }: { sceneState: 'CHAOS' | 'FORMED', handMotion: MutableRefObject<HandMotion>, handActive: boolean }) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
-  useFrame(() => {
-    if (controlsRef.current) {
-      controlsRef.current.setAzimuthalAngle(controlsRef.current.getAzimuthalAngle() + rotationSpeed);
-      controlsRef.current.update();
+  const spherical = useMemo(() => new THREE.Spherical(), []);
+  const offset = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame((rootState, delta) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const motion = handMotion.current;
+
+    // 把手掌位移累积的旋转量平滑地分摊到若干帧上应用
+    const k = Math.min(1, delta * 12);
+    const dAz = motion.pendingAz * k;
+    const dPolar = motion.pendingPolar * k;
+    motion.pendingAz -= dAz;
+    motion.pendingPolar -= dPolar;
+
+    if (Math.abs(dAz) > 1e-5 || Math.abs(dPolar) > 1e-5) {
+      const camera = rootState.camera;
+      offset.copy(camera.position).sub(controls.target);
+      spherical.setFromVector3(offset);
+      spherical.theta += dAz;
+      spherical.phi = MathUtils.clamp(spherical.phi + dPolar, MIN_POLAR_ANGLE, MAX_POLAR_ANGLE);
+      spherical.makeSafe();
+      offset.setFromSpherical(spherical);
+      camera.position.copy(controls.target).add(offset);
+      camera.lookAt(controls.target);
+      controls.update();
     }
   });
 
   return (
     <>
       <PerspectiveCamera makeDefault position={[0, 8, 60]} fov={45} />
-      <OrbitControls ref={controlsRef} enablePan={false} enableZoom={true} minDistance={30} maxDistance={120} autoRotate={rotationSpeed === 0 && sceneState === 'FORMED'} autoRotateSpeed={0.3} maxPolarAngle={Math.PI / 1.7} />
+      <OrbitControls ref={controlsRef} enablePan={false} enableZoom={true} minDistance={30} maxDistance={120} autoRotate={!handActive && sceneState === 'FORMED'} autoRotateSpeed={0.3} minPolarAngle={MIN_POLAR_ANGLE} maxPolarAngle={MAX_POLAR_ANGLE} />
 
       <color attach="background" args={['#000300']} />
       <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade speed={1} />
@@ -424,13 +503,42 @@ const Experience = ({ sceneState, rotationSpeed }: { sceneState: 'CHAOS' | 'FORM
 
 // --- Gesture Controller ---
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
+const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debugMode }: any) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     let gestureRecognizer: GestureRecognizer;
     let requestRef: number;
+    const motion: HandMotion = handMotion.current;
+    const { rotateSensitivity, tiltSensitivity, deadZone, smoothing } = CONFIG.gesture;
+
+    // 根据手掌在相邻帧之间的位移（而非绝对位置）驱动视角
+    const trackHandMotion = (landmarks: { x: number; y: number }[]) => {
+      // 掌心：手腕(0) + 食指根(5) + 小指根(17) 的平均位置，比单个关键点更稳定
+      const rawX = (landmarks[0].x + landmarks[5].x + landmarks[17].x) / 3;
+      const rawY = (landmarks[0].y + landmarks[5].y + landmarks[17].y) / 3;
+
+      if (motion.lastX === null || motion.lastY === null) {
+        // 手刚出现：只记录初始位置，不产生跳变
+        motion.lastX = rawX; motion.lastY = rawY;
+      } else {
+        const x = motion.lastX + (rawX - motion.lastX) * smoothing;
+        const y = motion.lastY + (rawY - motion.lastY) * smoothing;
+        const dx = x - motion.lastX; const dy = y - motion.lastY;
+        motion.lastX = x; motion.lastY = y;
+        // 摄像头原始画面未镜像：用户手向左移 → 原始 x 增大 → 相机向右绕行 → 树向左转
+        if (Math.abs(dx) > deadZone) motion.pendingAz += dx * rotateSensitivity;
+        // 用户手向上移 → y 减小 → 极角减小 → 视角抬高
+        if (Math.abs(dy) > deadZone) motion.pendingPolar += dy * tiltSensitivity;
+      }
+      if (!motion.active) { motion.active = true; onHandActive(true); }
+    };
+
+    const resetHandMotion = () => {
+      motion.lastX = null; motion.lastY = null;
+      if (motion.active) { motion.active = false; onHandActive(false); }
+    };
 
     const setup = async () => {
       onStatus("DOWNLOADING AI...");
@@ -482,18 +590,18 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
                  if (name === "Open_Palm") onGesture("CHAOS"); if (name === "Closed_Fist") onGesture("FORMED");
                  if (debugMode) onStatus(`DETECTED: ${name}`);
               }
-              if (results.landmarks.length > 0) {
-                const speed = (0.5 - results.landmarks[0][0].x) * 0.15;
-                onMove(Math.abs(speed) > 0.01 ? speed : 0);
-              }
-            } else { onMove(0); if (debugMode) onStatus("AI READY: NO HAND"); }
+              if (results.landmarks.length > 0) trackHandMotion(results.landmarks[0]);
+            } else {
+              resetHandMotion();
+              if (debugMode) onStatus("AI READY: NO HAND");
+            }
         }
         requestRef = requestAnimationFrame(predictWebcam);
       }
     };
     setup();
     return () => cancelAnimationFrame(requestRef);
-  }, [onGesture, onMove, onStatus, debugMode]);
+  }, [onGesture, handMotion, onHandActive, onStatus, debugMode]);
 
   return (
     <>
@@ -506,7 +614,8 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
 // --- App Entry ---
 export default function GrandTreeApp() {
   const [sceneState, setSceneState] = useState<'CHAOS' | 'FORMED'>('CHAOS');
-  const [rotationSpeed, setRotationSpeed] = useState(0);
+  const handMotion = useRef<HandMotion>({ lastX: null, lastY: null, pendingAz: 0, pendingPolar: 0, active: false });
+  const [handActive, setHandActive] = useState(false);
   const [aiStatus, setAiStatus] = useState("INITIALIZING...");
   const [debugMode, setDebugMode] = useState(false);
 
@@ -514,10 +623,10 @@ export default function GrandTreeApp() {
     <div style={{ width: '100vw', height: '100vh', backgroundColor: '#000', position: 'relative', overflow: 'hidden' }}>
       <div style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0, zIndex: 1 }}>
         <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows>
-            <Experience sceneState={sceneState} rotationSpeed={rotationSpeed} />
+            <Experience sceneState={sceneState} handMotion={handMotion} handActive={handActive} />
         </Canvas>
       </div>
-      <GestureController onGesture={setSceneState} onMove={setRotationSpeed} onStatus={setAiStatus} debugMode={debugMode} />
+      <GestureController onGesture={setSceneState} handMotion={handMotion} onHandActive={setHandActive} onStatus={setAiStatus} debugMode={debugMode} />
 
       {/* UI - Stats */}
       <div style={{ position: 'absolute', bottom: '30px', left: '40px', color: '#888', zIndex: 10, fontFamily: 'sans-serif', userSelect: 'none' }}>
