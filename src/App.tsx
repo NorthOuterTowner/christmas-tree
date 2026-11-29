@@ -52,21 +52,40 @@ const CONFIG = {
     body: bodyPhotoPaths // 树身拍立得照片
   },
   gesture: {
-    // 手掌移动的灵敏度：手掌横向/纵向扫过整个画面时，视角转动的弧度
-    rotateSensitivity: Math.PI * 2, // 左右扫过整个画面 ≈ 转一整圈
-    tiltSensitivity: Math.PI * 0.8, // 上下扫过整个画面 ≈ 俯仰约 145°（会被俯仰角上下限截断）
-    deadZone: 0.002,                // 忽略过小的抖动（归一化坐标）
-    smoothing: 0.5                  // 手掌位置平滑系数 (0~1，越小越平滑)
+    // "拨动"物理参数：手掌的瞬时速度越快，给树的角加速度越大；松手后靠惯性继续转动并逐渐减速
+    // 速度单位：手掌速度为 画面宽(高)/秒，角速度为 弧度/秒
+    flickThreshold: 0.6,     // 手掌速度低于此值视为慢移/抖动，不产生拨动（画面/秒）
+    rotateAccel: 9,          // 水平拨动：角加速度 = 超出阈值的手速 × 该系数
+    tiltAccel: 4,            // 上下拨动：角加速度 = 超出阈值的手速 × 该系数
+    maxRotateSpeed: Math.PI * 2, // 水平最大角速度（约每秒一圈）
+    maxTiltSpeed: Math.PI,       // 俯仰最大角速度
+    friction: 1.8,           // 惯性衰减系数，越大停得越快
+    smoothing: 0.5,          // 手速平滑系数 (0~1，越小越平滑)
+    // "捏"手势判定：拇指尖与食指尖的距离 / 手掌尺寸（手腕到中指根）
+    pinchEnter: 0.25,        // 小于该比值进入"捏"
+    pinchExit: 0.4,          // 大于该比值退出"捏"（与进入阈值之间留出迟滞，防止抖动反复触发）
+    pinchIndexReach: 0.9     // 食指尖到手腕距离 / 手掌尺寸需大于此值，用于排除握拳被误判为捏
+  },
+  focus: {
+    // 捏住时飞到用户面前的照片
+    distance: 14,            // 距离相机的距离
+    scale: 5,                // 展示时的缩放
+    emissive: 0.5,           // 展示时的自发光强度（近距离降低亮度，避免被 Bloom 冲白）
+    speed: 4                 // 飞入/飞回的速度
   }
 };
 
 // --- 手部运动状态：由手势识别写入，由渲染循环消费（使用 ref 避免每帧触发 React 重渲染） ---
 type HandMotion = {
-  lastX: number | null;  // 上一帧平滑后的手掌位置（摄像头原始坐标，0~1）
+  lastX: number | null;  // 上一帧手掌位置（摄像头原始坐标，0~1）
   lastY: number | null;
-  pendingAz: number;     // 待应用的水平旋转量（弧度）
-  pendingPolar: number;  // 待应用的俯仰变化量（弧度）
+  lastT: number;         // 上一帧时间戳（ms）
+  handVx: number;        // 平滑后的手掌速度（画面/秒）
+  handVy: number;
+  velAz: number;         // 当前水平角速度（弧度/秒）
+  velPolar: number;      // 当前俯仰角速度（弧度/秒）
   active: boolean;       // 当前是否检测到手
+  pinch: boolean;        // 当前是否处于"捏"的姿势
 };
 
 // --- Shader Material (Foliage) ---
@@ -139,10 +158,21 @@ const Foliage = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
 };
 
 // --- Component: Photo Ornaments (Double-Sided Polaroid) ---
-const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
+const PhotoOrnaments = ({ state, handMotion }: { state: 'CHAOS' | 'FORMED', handMotion: MutableRefObject<HandMotion> }) => {
   const textures = useTexture(CONFIG.photos.body);
   const count = CONFIG.counts.ornaments;
   const groupRef = useRef<THREE.Group>(null);
+
+  // 捏住时被选中飞到面前的照片下标（-1 表示没有）
+  const focusIndex = useRef(-1);
+  const lastFocusIndex = useRef(-1);
+  // 复用的临时对象，避免每帧分配
+  const tmp = useMemo(() => ({
+    focusPos: new THREE.Vector3(),
+    forward: new THREE.Vector3(),
+    focusQuat: new THREE.Quaternion(),
+    parentQuat: new THREE.Quaternion(),
+  }), []);
 
   const borderGeometry = useMemo(() => new THREE.PlaneGeometry(1.2, 1.5), []);
   const photoGeometry = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
@@ -173,6 +203,9 @@ const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
         textureIndex: i % textures.length,
         borderColor,
         currentPos: chaosPos.clone(),
+        currentScale: baseScale,
+        currentEmissive: 1.0,
+        returning: false,
         chaosRotation,
         rotationSpeed,
         wobbleOffset: Math.random() * 10,
@@ -181,16 +214,72 @@ const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
     });
   }, [textures, count]);
 
+  // 设置一张拍立得正反两面照片的自发光强度
+  const setPhotoEmissive = (group: THREE.Object3D, value: number) => {
+    for (const side of group.children) {
+      const photoMesh = side.children[0] as THREE.Mesh | undefined;
+      if (photoMesh?.material) (photoMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = value;
+    }
+  };
+
   useFrame((stateObj, delta) => {
     if (!groupRef.current) return;
     const isFormed = state === 'FORMED';
     const time = stateObj.clock.elapsedTime;
+    const dt = Math.min(delta, 0.1);
+    const focusCfg = CONFIG.focus;
+
+    // --- 捏：仅在树散开时，从星空中挑一张照片飞到面前；松开后飞回 ---
+    const wantFocus = !isFormed && handMotion.current.pinch;
+    if (wantFocus && focusIndex.current === -1) {
+      let idx = Math.floor(Math.random() * count);
+      if (count > 1 && idx === lastFocusIndex.current) idx = (idx + 1) % count; // 避免连续两次是同一张
+      focusIndex.current = idx;
+      lastFocusIndex.current = idx;
+    } else if (!wantFocus) {
+      focusIndex.current = -1;
+    }
+
+    // 计算"用户面前"的目标位置与朝向（换算到本组的局部坐标系）
+    const camera = stateObj.camera;
+    if (focusIndex.current !== -1) {
+      camera.getWorldDirection(tmp.forward);
+      tmp.focusPos.copy(camera.position).addScaledVector(tmp.forward, focusCfg.distance);
+      groupRef.current.worldToLocal(tmp.focusPos);
+      // 照片正面 (+Z) 朝向相机：取相机朝向，并抵消父级旋转
+      groupRef.current.getWorldQuaternion(tmp.parentQuat).invert();
+      tmp.focusQuat.copy(tmp.parentQuat).multiply(camera.quaternion);
+    }
 
     groupRef.current.children.forEach((group, i) => {
       const objData = data[i];
-      const target = isFormed ? objData.targetPos : objData.chaosPos;
+      const isFocused = i === focusIndex.current;
 
-      objData.currentPos.lerp(target, delta * (isFormed ? 0.8 * objData.weight : 0.5));
+      // 缩放与自发光：被选中的照片放大并降低亮度，其余恢复原状
+      const targetScale = isFocused ? focusCfg.scale : objData.scale;
+      const targetEmissive = isFocused ? focusCfg.emissive : 1.0;
+      objData.currentScale = MathUtils.damp(objData.currentScale, targetScale, focusCfg.speed, dt);
+      group.scale.setScalar(objData.currentScale);
+      if (Math.abs(objData.currentEmissive - targetEmissive) > 1e-3) {
+        objData.currentEmissive = MathUtils.damp(objData.currentEmissive, targetEmissive, focusCfg.speed, dt);
+        setPhotoEmissive(group, objData.currentEmissive);
+      }
+
+      if (isFocused) {
+        objData.returning = true; // 松开后标记为"飞回中"
+        // 飞到面前，正向静止展示
+        const k = 1 - Math.exp(-focusCfg.speed * dt);
+        objData.currentPos.lerp(tmp.focusPos, k);
+        group.position.copy(objData.currentPos);
+        group.quaternion.slerp(tmp.focusQuat, k);
+        return;
+      }
+
+      const target = isFormed ? objData.targetPos : objData.chaosPos;
+      // 刚松开的照片以较快速度飞回星空中原来的位置，到位后恢复正常漂浮
+      if (objData.returning && objData.currentPos.distanceToSquared(target) < 1) objData.returning = false;
+      const lerpSpeed = isFormed ? 0.8 * objData.weight : objData.returning ? focusCfg.speed * 0.5 : 0.5;
+      objData.currentPos.lerp(target, Math.min(1, delta * lerpSpeed));
       group.position.copy(objData.currentPos);
 
       if (isFormed) {
@@ -447,19 +536,28 @@ const Experience = ({ sceneState, handMotion, handActive }: { sceneState: 'CHAOS
     if (!controls) return;
     const motion = handMotion.current;
 
-    // 把手掌位移累积的旋转量平滑地分摊到若干帧上应用
-    const k = Math.min(1, delta * 12);
-    const dAz = motion.pendingAz * k;
-    const dPolar = motion.pendingPolar * k;
-    motion.pendingAz -= dAz;
-    motion.pendingPolar -= dPolar;
+    const { friction, maxRotateSpeed, maxTiltSpeed } = CONFIG.gesture;
+    const dt = Math.min(delta, 0.1); // 防止切后台回来时 delta 过大导致跳变
 
-    if (Math.abs(dAz) > 1e-5 || Math.abs(dPolar) > 1e-5) {
+    // 惯性：角速度按指数规律衰减
+    const decay = Math.exp(-friction * dt);
+    motion.velAz = MathUtils.clamp(motion.velAz * decay, -maxRotateSpeed, maxRotateSpeed);
+    motion.velPolar = MathUtils.clamp(motion.velPolar * decay, -maxTiltSpeed, maxTiltSpeed);
+    if (Math.abs(motion.velAz) < 1e-3) motion.velAz = 0;
+    if (Math.abs(motion.velPolar) < 1e-3) motion.velPolar = 0;
+
+    const dAz = motion.velAz * dt;
+    const dPolar = motion.velPolar * dt;
+
+    if (dAz !== 0 || dPolar !== 0) {
       const camera = rootState.camera;
       offset.copy(camera.position).sub(controls.target);
       spherical.setFromVector3(offset);
       spherical.theta += dAz;
-      spherical.phi = MathUtils.clamp(spherical.phi + dPolar, MIN_POLAR_ANGLE, MAX_POLAR_ANGLE);
+      const nextPhi = spherical.phi + dPolar;
+      // 撞到俯仰上下限时停止俯仰方向的惯性，避免"卡在边界上持续发力"
+      if (nextPhi <= MIN_POLAR_ANGLE || nextPhi >= MAX_POLAR_ANGLE) motion.velPolar = 0;
+      spherical.phi = MathUtils.clamp(nextPhi, MIN_POLAR_ANGLE, MAX_POLAR_ANGLE);
       spherical.makeSafe();
       offset.setFromSpherical(spherical);
       camera.position.copy(controls.target).add(offset);
@@ -485,7 +583,7 @@ const Experience = ({ sceneState, handMotion, handActive }: { sceneState: 'CHAOS
       <group position={[0, -6, 0]}>
         <Foliage state={sceneState} />
         <Suspense fallback={null}>
-           <PhotoOrnaments state={sceneState} />
+           <PhotoOrnaments state={sceneState} handMotion={handMotion} />
            <ChristmasElements state={sceneState} />
            <FairyLights state={sceneState} />
            <TopStar state={sceneState} />
@@ -511,32 +609,59 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
     let gestureRecognizer: GestureRecognizer;
     let requestRef: number;
     const motion: HandMotion = handMotion.current;
-    const { rotateSensitivity, tiltSensitivity, deadZone, smoothing } = CONFIG.gesture;
+    const { flickThreshold, rotateAccel, tiltAccel, smoothing, pinchEnter, pinchExit, pinchIndexReach } = CONFIG.gesture;
 
-    // 根据手掌在相邻帧之间的位移（而非绝对位置）驱动视角
+    const dist = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
+      Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+    // "捏"：拇指尖(4)与食指尖(8)贴近，且食指没有蜷进掌心（排除握拳）；带迟滞，避免边界抖动
+    const detectPinch = (landmarks: { x: number; y: number; z: number }[]) => {
+      const handSize = dist(landmarks[0], landmarks[9]); // 手腕 → 中指根
+      if (handSize < 1e-4) return false;
+      const tipRatio = dist(landmarks[4], landmarks[8]) / handSize;
+      const indexReach = dist(landmarks[8], landmarks[0]) / handSize;
+      if (indexReach < pinchIndexReach) return false;
+      return motion.pinch ? tipRatio < pinchExit : tipRatio < pinchEnter;
+    };
+
+    // 超出阈值的那部分速度（保留方向），慢速移动返回 0
+    const overThreshold = (v: number) => Math.sign(v) * Math.max(0, Math.abs(v) - flickThreshold);
+
+    // "拨动"：根据手掌的瞬时速度给树施加角加速度，而不是让树跟随手的位置
     const trackHandMotion = (landmarks: { x: number; y: number }[]) => {
       // 掌心：手腕(0) + 食指根(5) + 小指根(17) 的平均位置，比单个关键点更稳定
-      const rawX = (landmarks[0].x + landmarks[5].x + landmarks[17].x) / 3;
-      const rawY = (landmarks[0].y + landmarks[5].y + landmarks[17].y) / 3;
+      const x = (landmarks[0].x + landmarks[5].x + landmarks[17].x) / 3;
+      const y = (landmarks[0].y + landmarks[5].y + landmarks[17].y) / 3;
+      const now = performance.now();
 
       if (motion.lastX === null || motion.lastY === null) {
-        // 手刚出现：只记录初始位置，不产生跳变
-        motion.lastX = rawX; motion.lastY = rawY;
+        // 手刚出现：只记录初始位置，不产生拨动
+        motion.handVx = 0; motion.handVy = 0;
       } else {
-        const x = motion.lastX + (rawX - motion.lastX) * smoothing;
-        const y = motion.lastY + (rawY - motion.lastY) * smoothing;
-        const dx = x - motion.lastX; const dy = y - motion.lastY;
-        motion.lastX = x; motion.lastY = y;
-        // 摄像头原始画面未镜像：用户手向左移 → 原始 x 增大 → 相机向右绕行 → 树向左转
-        if (Math.abs(dx) > deadZone) motion.pendingAz += dx * rotateSensitivity;
-        // 用户手向上移 → y 减小 → 极角减小 → 视角抬高
-        if (Math.abs(dy) > deadZone) motion.pendingPolar += dy * tiltSensitivity;
+        const dt = (now - motion.lastT) / 1000;
+        if (dt > 0 && dt < 0.25) { // 间隔过长（丢帧）时不计算速度，避免误判为快速拨动
+          // 平滑手掌瞬时速度，抑制识别抖动
+          motion.handVx += ((x - motion.lastX) / dt - motion.handVx) * smoothing;
+          motion.handVy += ((y - motion.lastY) / dt - motion.handVy) * smoothing;
+        }
+        // 捏住照片时不拨动视角，保证照片静止展示
+        if (dt > 0 && dt < 0.25 && !motion.pinch) {
+          // 角加速度 ∝ 手速：拨得越快，树加速越猛；手停下后由惯性和摩擦接管
+          // 摄像头原始画面未镜像：用户手向左拨 → 原始 x 增大 → 相机向右绕行 → 树向左转
+          motion.velAz += overThreshold(motion.handVx) * rotateAccel * dt;
+          // 用户手向上拨 → y 减小 → 极角减小 → 视角抬高
+          motion.velPolar += overThreshold(motion.handVy) * tiltAccel * dt;
+        }
       }
+      motion.lastX = x; motion.lastY = y; motion.lastT = now;
       if (!motion.active) { motion.active = true; onHandActive(true); }
     };
 
+    // 手离开画面：只清除追踪状态，保留角速度，让树按惯性继续转完
     const resetHandMotion = () => {
       motion.lastX = null; motion.lastY = null;
+      motion.handVx = 0; motion.handVy = 0;
+      motion.pinch = false; // 手离开画面等同于松开，照片飞回星空
       if (motion.active) { motion.active = false; onHandActive(false); }
     };
 
@@ -586,7 +711,11 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
 
             if (results.gestures.length > 0) {
               const name = results.gestures[0][0].categoryName; const score = results.gestures[0][0].score;
-              if (score > 0.4) {
+              if (results.landmarks.length > 0) motion.pinch = detectPinch(results.landmarks[0]);
+              if (motion.pinch) {
+                // 捏的时候忽略张开/握拳分类，防止被误识别后触发散开或聚合
+                if (debugMode) onStatus("DETECTED: PINCH");
+              } else if (score > 0.4) {
                  if (name === "Open_Palm") onGesture("CHAOS"); if (name === "Closed_Fist") onGesture("FORMED");
                  if (debugMode) onStatus(`DETECTED: ${name}`);
               }
@@ -614,7 +743,7 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
 // --- App Entry ---
 export default function GrandTreeApp() {
   const [sceneState, setSceneState] = useState<'CHAOS' | 'FORMED'>('CHAOS');
-  const handMotion = useRef<HandMotion>({ lastX: null, lastY: null, pendingAz: 0, pendingPolar: 0, active: false });
+  const handMotion = useRef<HandMotion>({ lastX: null, lastY: null, lastT: 0, handVx: 0, handVy: 0, velAz: 0, velPolar: 0, active: false, pinch: false });
   const [handActive, setHandActive] = useState(false);
   const [aiStatus, setAiStatus] = useState("INITIALIZING...");
   const [debugMode, setDebugMode] = useState(false);
@@ -628,29 +757,10 @@ export default function GrandTreeApp() {
       </div>
       <GestureController onGesture={setSceneState} handMotion={handMotion} onHandActive={setHandActive} onStatus={setAiStatus} debugMode={debugMode} />
 
-      {/* UI - Stats */}
-      <div style={{ position: 'absolute', bottom: '30px', left: '40px', color: '#888', zIndex: 10, fontFamily: 'sans-serif', userSelect: 'none' }}>
-        <div style={{ marginBottom: '15px' }}>
-          <p style={{ fontSize: '10px', letterSpacing: '2px', textTransform: 'uppercase', marginBottom: '4px' }}>Memories</p>
-          <p style={{ fontSize: '24px', color: '#FFD700', fontWeight: 'bold', margin: 0 }}>
-            {CONFIG.counts.ornaments.toLocaleString()} <span style={{ fontSize: '10px', color: '#555', fontWeight: 'normal' }}>POLAROIDS</span>
-          </p>
-        </div>
-        <div>
-          <p style={{ fontSize: '10px', letterSpacing: '2px', textTransform: 'uppercase', marginBottom: '4px' }}>Foliage</p>
-          <p style={{ fontSize: '24px', color: '#004225', fontWeight: 'bold', margin: 0 }}>
-            {(CONFIG.counts.foliage / 1000).toFixed(0)}K <span style={{ fontSize: '10px', color: '#555', fontWeight: 'normal' }}>EMERALD NEEDLES</span>
-          </p>
-        </div>
-      </div>
-
       {/* UI - Buttons */}
       <div style={{ position: 'absolute', bottom: '30px', right: '40px', zIndex: 10, display: 'flex', gap: '10px' }}>
         <button onClick={() => setDebugMode(!debugMode)} style={{ padding: '12px 15px', backgroundColor: debugMode ? '#FFD700' : 'rgba(0,0,0,0.5)', border: '1px solid #FFD700', color: debugMode ? '#000' : '#FFD700', fontFamily: 'sans-serif', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', backdropFilter: 'blur(4px)' }}>
            {debugMode ? 'HIDE DEBUG' : '🛠 DEBUG'}
-        </button>
-        <button onClick={() => setSceneState(s => s === 'CHAOS' ? 'FORMED' : 'CHAOS')} style={{ padding: '12px 30px', backgroundColor: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255, 215, 0, 0.5)', color: '#FFD700', fontFamily: 'serif', fontSize: '14px', fontWeight: 'bold', letterSpacing: '3px', textTransform: 'uppercase', cursor: 'pointer', backdropFilter: 'blur(4px)' }}>
-           {sceneState === 'CHAOS' ? 'Assemble Tree' : 'Disperse'}
         </button>
       </div>
 
