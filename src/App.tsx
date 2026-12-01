@@ -668,10 +668,10 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
     const setup = async () => {
       onStatus("DOWNLOADING AI...");
       try {
-        const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm");
+        const vision = await FilesetResolver.forVisionTasks("/mediapipe");
         gestureRecognizer = await GestureRecognizer.createFromOptions(vision, {
           baseOptions: {
-            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
+            modelAssetPath: "/mediapipe/gesture_recognizer.task",
             delegate: "GPU"
           },
           runningMode: "VIDEO",
