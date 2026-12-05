@@ -26,10 +26,42 @@ const bodyPhotoPaths = Array.from({ length: TOTAL_NUMBERED_PHOTOS }, (_, i) => `
 // --- 文字便签 / 语音列表 (Pointing_Up 时随机展示其中一条) ---
 // 文字放在 public/notes/ 下，命名 1.txt, 2.txt ...（UTF-8 编码）
 // 语音放在 public/voices/ 下，命名 1.wav, 2.wav ...
-const TOTAL_NOTES = 3;  // <--- 文字文件数量
-const TOTAL_VOICES = 0; // <--- 语音文件数量（放入 wav 后修改这个数字）
-const notePaths = Array.from({ length: TOTAL_NOTES }, (_, i) => `/notes/${i + 1}.txt`);
-const voicePaths = Array.from({ length: TOTAL_VOICES }, (_, i) => `/voices/${i + 1}.wav`);
+// 无需填写数量：页面启动时从 1 开始按编号依次探测，遇到第一个缺失的编号即停止
+const NOTE_DIR = '/notes';
+const NOTE_EXTENSIONS = ['.txt'];
+const VOICE_DIR = '/voices';
+const VOICE_EXTENSIONS = ['.wav'];
+const MAX_DISCOVER = 500; // 探测上限，防止服务器对任意路径都返回 200 时无限探测
+
+// 判断文件是否存在（开发服务器对不存在的文件可能回退返回 index.html，这种情况也算不存在）
+const fileExists = async (url: string) => {
+  try {
+    const r = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
+    return r.ok && !(r.headers.get('content-type') ?? '').includes('text/html');
+  } catch {
+    return false;
+  }
+};
+
+// 按编号探测文件夹里的文件：每批并行检查若干个编号，某个编号所有扩展名都不存在时停止
+const discoverFiles = async (dir: string, extensions: string[], batchSize = 8) => {
+  const found: string[] = [];
+  for (let start = 1; start <= MAX_DISCOVER; start += batchSize) {
+    const indices = Array.from({ length: batchSize }, (_, i) => start + i);
+    const batch = await Promise.all(indices.map(async n => {
+      for (const ext of extensions) {
+        const url = `${dir}/${n}${ext}`;
+        if (await fileExists(url)) return url;
+      }
+      return null;
+    }));
+    for (const url of batch) {
+      if (!url) return found; // 编号中断即结束
+      found.push(url);
+    }
+  }
+  return found;
+};
 
 // --- 视觉配置 ---
 const CONFIG = {
@@ -80,8 +112,6 @@ const CONFIG = {
   },
   messages: {
     // 食指朝上时飞到用户面前的文字便签 / 语音条
-    notes: notePaths,
-    voices: voicePaths,
     distance: 14,            // 距离相机的距离
     noteSize: 6,             // 便签边长
     voiceWidth: 8,           // 语音条宽度（高度为宽度的 1/4）
@@ -728,10 +758,22 @@ const MessageCard = ({ handMotion }: { handMotion: MutableRefObject<HandMotion> 
   const voiceMeshRef = useRef<THREE.Mesh>(null);
   const cfg = CONFIG.messages;
 
-  const pool = useMemo<MessageItem[]>(() => [
-    ...cfg.notes.map(url => ({ kind: 'note' as const, url })),
-    ...cfg.voices.map(url => ({ kind: 'voice' as const, url })),
-  ], [cfg.notes, cfg.voices]);
+  // 便签 / 语音列表：页面启动时自动探测文件夹得到（用 ref 保存，供渲染循环读取最新值）
+  const poolRef = useRef<MessageItem[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      discoverFiles(NOTE_DIR, NOTE_EXTENSIONS),
+      discoverFiles(VOICE_DIR, VOICE_EXTENSIONS),
+    ]).then(([notes, voices]) => {
+      if (cancelled) return;
+      poolRef.current = [
+        ...notes.map(url => ({ kind: 'note' as const, url })),
+        ...voices.map(url => ({ kind: 'voice' as const, url })),
+      ];
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // 两块画布分别作为便签、语音条的贴图
   const canvases = useMemo(() => {
@@ -771,7 +813,8 @@ const MessageCard = ({ handMotion }: { handMotion: MutableRefObject<HandMotion> 
 
   const show = (camera: THREE.Camera) => {
     const s = st.current;
-    if (pool.length === 0) return;
+    const pool = poolRef.current;
+    if (pool.length === 0) return; // 文件夹为空或还在探测中
     // 随机挑一条，尽量不和上一次重复
     let item = pool[Math.floor(Math.random() * pool.length)];
     if (pool.length > 1 && item.url === s.lastUrl) item = pool[(pool.indexOf(item) + 1) % pool.length];
