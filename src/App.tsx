@@ -23,6 +23,14 @@ const TOTAL_NUMBERED_PHOTOS = 31;
 const topPhotoPath = '/photos/top.jpg';
 const bodyPhotoPaths = Array.from({ length: TOTAL_NUMBERED_PHOTOS }, (_, i) => `/photos/${i + 1}.jpg`);
 
+// --- 文字便签 / 语音列表 (Pointing_Up 时随机展示其中一条) ---
+// 文字放在 public/notes/ 下，命名 1.txt, 2.txt ...（UTF-8 编码）
+// 语音放在 public/voices/ 下，命名 1.wav, 2.wav ...
+const TOTAL_NOTES = 3;  // <--- 文字文件数量
+const TOTAL_VOICES = 0; // <--- 语音文件数量（放入 wav 后修改这个数字）
+const notePaths = Array.from({ length: TOTAL_NOTES }, (_, i) => `/notes/${i + 1}.txt`);
+const voicePaths = Array.from({ length: TOTAL_VOICES }, (_, i) => `/voices/${i + 1}.wav`);
+
 // --- 视觉配置 ---
 const CONFIG = {
   colors: {
@@ -64,7 +72,21 @@ const CONFIG = {
     // "捏"手势判定：拇指尖与食指尖的距离 / 手掌尺寸（手腕到中指根）
     pinchEnter: 0.25,        // 小于该比值进入"捏"
     pinchExit: 0.4,          // 大于该比值退出"捏"（与进入阈值之间留出迟滞，防止抖动反复触发）
-    pinchIndexReach: 0.9     // 食指尖到手腕距离 / 手掌尺寸需大于此值，用于排除握拳被误判为捏
+    pinchIndexReach: 0.9,    // 食指尖到手腕距离 / 手掌尺寸需大于此值，用于排除握拳被误判为捏
+    // Pointing_Up（食指朝上）判定
+    pointScore: 0.5,         // 分类置信度阈值
+    pointEnterMs: 150,       // 持续识别到这么久才算"出现"，防止误触发
+    pointExitMs: 400         // 持续丢失这么久才算"放下"，防止识别闪断导致便签来回飞
+  },
+  messages: {
+    // 食指朝上时飞到用户面前的文字便签 / 语音条
+    notes: notePaths,
+    voices: voicePaths,
+    distance: 14,            // 距离相机的距离
+    noteSize: 6,             // 便签边长
+    voiceWidth: 8,           // 语音条宽度（高度为宽度的 1/4）
+    brightness: 0.78,        // 亮度（低于 Bloom 阈值，避免被光晕冲白）
+    speed: 4                 // 飞入/飞回的速度
   },
   focus: {
     // 捏住时飞到用户面前的照片
@@ -86,6 +108,32 @@ type HandMotion = {
   velPolar: number;      // 当前俯仰角速度（弧度/秒）
   active: boolean;       // 当前是否检测到手
   pinch: boolean;        // 当前是否处于"捏"的姿势
+  point: boolean;        // 当前是否处于"食指朝上"(Pointing_Up) 的姿势
+};
+
+// --- 音频：AudioContext 需要用户在页面上点击/按键后才能出声（浏览器自动播放策略） ---
+let audioCtx: AudioContext | null = null;
+const getAudioContext = () => {
+  if (!audioCtx) audioCtx = new AudioContext();
+  return audioCtx;
+};
+const audioBufferCache = new Map<string, Promise<AudioBuffer>>();
+const loadAudioBuffer = (url: string) => {
+  let p = audioBufferCache.get(url);
+  if (!p) {
+    p = fetch(url)
+      .then(r => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.arrayBuffer(); })
+      .then(buf => getAudioContext().decodeAudioData(buf));
+    p.catch(() => audioBufferCache.delete(url)); // 失败不缓存，下次重试
+    audioBufferCache.set(url, p);
+  }
+  return p;
+};
+const loadNoteText = async (url: string) => {
+  const r = await fetch(url);
+  // 开发服务器对不存在的文件可能回退返回 index.html，这里一并视为找不到
+  if (!r.ok || (r.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`${url} not found`);
+  return (await r.text()).trim();
 };
 
 // --- Shader Material (Foliage) ---
@@ -521,6 +569,331 @@ const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   );
 };
 
+// --- Canvas 绘制工具：便签 / 语音条 ---
+const NOTE_FONT = '"KaiTi", "STKaiti", "楷体", "Songti SC", serif';
+const INK = '#4E342E';
+
+const roundRectPath = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+};
+
+// 按字符折行（适合中文），保留原文中的换行
+const wrapText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number) => {
+  const lines: string[] = [];
+  for (const para of text.split(/\r?\n/)) {
+    let line = '';
+    for (const ch of Array.from(para)) {
+      const test = line + ch;
+      if (line && ctx.measureText(test).width > maxWidth) { lines.push(line); line = ch; }
+      else line = test;
+    }
+    lines.push(line);
+  }
+  return lines;
+};
+
+// 便签：暖黄色纸张 + 顶部胶带 + 横线 + 自动缩放字号的文字
+const drawNote = (canvas: HTMLCanvasElement, text: string) => {
+  const ctx = canvas.getContext('2d'); if (!ctx) return;
+  const S = canvas.width;
+  ctx.clearRect(0, 0, S, S);
+
+  // 纸张（带阴影）
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8;
+  roundRectPath(ctx, 28, 36, S - 56, S - 64, 14);
+  const paper = ctx.createLinearGradient(0, 0, 0, S);
+  paper.addColorStop(0, '#FFF8C4'); paper.addColorStop(1, '#FFE98A');
+  ctx.fillStyle = paper; ctx.fill();
+  ctx.restore();
+
+  // 横线
+  ctx.strokeStyle = 'rgba(141, 110, 99, 0.18)'; ctx.lineWidth = 2;
+  for (let y = 150; y < S - 60; y += 64) { ctx.beginPath(); ctx.moveTo(70, y); ctx.lineTo(S - 70, y); ctx.stroke(); }
+
+  // 顶部胶带
+  ctx.save();
+  ctx.translate(S / 2, 40); ctx.rotate(-0.04);
+  ctx.fillStyle = 'rgba(211, 47, 47, 0.55)';
+  ctx.fillRect(-90, -22, 180, 44);
+  ctx.restore();
+
+  // 文字：从大字号开始，放不下就逐步缩小
+  const pad = 80; const maxW = S - pad * 2; const maxH = S - 200;
+  let size = 64; let lines: string[] = [];
+  for (; size >= 26; size -= 4) {
+    ctx.font = `${size}px ${NOTE_FONT}`;
+    lines = wrapText(ctx, text, maxW);
+    if (lines.length * size * 1.5 <= maxH) break;
+  }
+  size = Math.max(size, 26);
+  const lh = size * 1.5;
+  const maxLines = Math.max(1, Math.floor(maxH / lh));
+  if (lines.length > maxLines) {
+    lines = lines.slice(0, maxLines);
+    lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+  }
+  ctx.font = `${size}px ${NOTE_FONT}`;
+  ctx.fillStyle = INK; ctx.textBaseline = 'middle';
+  const single = lines.length === 1;
+  ctx.textAlign = single ? 'center' : 'left';
+  const startY = S / 2 + 20 - ((lines.length - 1) * lh) / 2;
+  lines.forEach((l, i) => ctx.fillText(l, single ? S / 2 : pad, startY + i * lh));
+};
+
+type VoiceDrawState = {
+  time: number;          // 动画时间（秒）
+  progress: number;      // 播放进度 0~1
+  duration: number;      // 时长（秒），0 表示还在加载
+  playing: boolean;
+  locked: boolean;       // 浏览器尚未允许出声
+  error: boolean;        // 文件加载失败
+  freq: Uint8Array | null; // 实时频谱（播放中）
+};
+
+// 语音条：金色胶囊 + 喇叭波纹动画 + 随声音跳动的音柱 + 时长
+const VOICE_BARS = 32;
+const drawVoice = (canvas: HTMLCanvasElement, s: VoiceDrawState) => {
+  const ctx = canvas.getContext('2d'); if (!ctx) return;
+  const W = canvas.width; const H = canvas.height; const cy = H / 2;
+  ctx.clearRect(0, 0, W, H);
+
+  // 胶囊底
+  const pillH = H - 80;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 6;
+  roundRectPath(ctx, 16, 40, W - 32, pillH, pillH / 2);
+  const bg = ctx.createLinearGradient(0, 40, 0, 40 + pillH);
+  bg.addColorStop(0, '#FFE082'); bg.addColorStop(1, '#FFC107');
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.restore();
+
+  // 喇叭 + 波纹（播放时三道波纹依次亮起）
+  const ix = 110;
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.arc(ix, cy, 11, 0, Math.PI * 2); ctx.fill();
+  const phase = s.playing ? (Math.floor(s.time * 3) % 3) + 1 : 3;
+  ctx.strokeStyle = INK; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  for (let k = 1; k <= 3; k++) {
+    ctx.globalAlpha = k <= phase ? 1 : 0.25;
+    ctx.beginPath(); ctx.arc(ix, cy, 10 + k * 18, -Math.PI / 4, Math.PI / 4); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  const left = 210; const right = W - 210;
+  if (s.locked || s.error) {
+    // 提示文字代替音柱
+    ctx.font = `bold 44px sans-serif`; ctx.fillStyle = INK;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(s.error ? '语音加载失败' : '点击屏幕任意处开启声音', (left + right) / 2, cy);
+  } else {
+    // 音柱：播放中取实时频谱，加载中轻微起伏，播完后平静
+    const step = (right - left) / VOICE_BARS; const bw = step * 0.55;
+    for (let i = 0; i < VOICE_BARS; i++) {
+      let level: number;
+      if (s.playing && s.freq) {
+        const bin = Math.floor((i / VOICE_BARS) * s.freq.length * 0.6);
+        level = 0.12 + (s.freq[bin] / 255) * 0.88;
+      } else if (s.duration === 0) {
+        level = 0.2 + 0.15 * Math.sin(s.time * 4 + i * 0.6);
+      } else {
+        level = 0.12;
+      }
+      const h = Math.max(12, level * pillH * 0.75);
+      ctx.fillStyle = i / VOICE_BARS < s.progress ? INK : 'rgba(78, 52, 46, 0.35)';
+      roundRectPath(ctx, left + i * step, cy - h / 2, bw, h, bw / 2);
+      ctx.fill();
+    }
+  }
+
+  // 时长
+  ctx.font = `bold 56px sans-serif`; ctx.fillStyle = INK;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.fillText(s.duration > 0 ? `${Math.max(1, Math.round(s.duration))}″` : '…', W - 70, cy);
+};
+
+// --- Component: Message Card (Pointing_Up：随机一条文字便签或语音条，从星空飞到面前) ---
+type MessageItem = { kind: 'note' | 'voice'; url: string };
+type PlayingAudio = { source: AudioBufferSourceNode; analyser: AnalyserNode; startAt: number; duration: number; ended: boolean };
+
+const MessageCard = ({ handMotion }: { handMotion: MutableRefObject<HandMotion> }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  const noteMeshRef = useRef<THREE.Mesh>(null);
+  const voiceMeshRef = useRef<THREE.Mesh>(null);
+  const cfg = CONFIG.messages;
+
+  const pool = useMemo<MessageItem[]>(() => [
+    ...cfg.notes.map(url => ({ kind: 'note' as const, url })),
+    ...cfg.voices.map(url => ({ kind: 'voice' as const, url })),
+  ], [cfg.notes, cfg.voices]);
+
+  // 两块画布分别作为便签、语音条的贴图
+  const canvases = useMemo(() => {
+    const note = document.createElement('canvas'); note.width = 768; note.height = 768;
+    const voice = document.createElement('canvas'); voice.width = 1024; voice.height = 256;
+    const noteTex = new THREE.CanvasTexture(note); noteTex.colorSpace = THREE.SRGBColorSpace;
+    const voiceTex = new THREE.CanvasTexture(voice); voiceTex.colorSpace = THREE.SRGBColorSpace;
+    return { note, voice, noteTex, voiceTex };
+  }, []);
+
+  const st = useRef({
+    showing: false,        // 是否处于"展示中"（食指朝上）
+    visible: false,        // 是否可见（包括飞回途中）
+    kind: 'note' as MessageItem['kind'],
+    lastUrl: '',
+    token: 0,              // 每次展示/收回自增，用于丢弃过期的异步加载结果
+    appear: 0,             // 出现程度 0~1（控制透明度和缩放）
+    startPos: new THREE.Vector3(),
+    currentPos: new THREE.Vector3(),
+    audio: null as PlayingAudio | null,
+    voiceError: false,
+    freq: new Uint8Array(128),
+  });
+  const tmp = useMemo(() => ({ forward: new THREE.Vector3(), focusPos: new THREE.Vector3() }), []);
+
+  const stopAudio = () => {
+    const a = st.current.audio;
+    if (a) { try { a.source.stop(); } catch { /* 已经停止 */ } a.source.disconnect(); a.analyser.disconnect(); }
+    st.current.audio = null;
+  };
+
+  useEffect(() => () => {
+    stopAudio();
+    canvases.noteTex.dispose(); canvases.voiceTex.dispose();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canvases]);
+
+  const show = (camera: THREE.Camera) => {
+    const s = st.current;
+    if (pool.length === 0) return;
+    // 随机挑一条，尽量不和上一次重复
+    let item = pool[Math.floor(Math.random() * pool.length)];
+    if (pool.length > 1 && item.url === s.lastUrl) item = pool[(pool.indexOf(item) + 1) % pool.length];
+    s.lastUrl = item.url;
+
+    const token = ++s.token;
+    s.kind = item.kind; s.showing = true; s.visible = true; s.appear = 0;
+    s.voiceError = false;
+    stopAudio();
+
+    // 起点：星空中的随机位置
+    s.startPos.randomDirection().multiplyScalar(40 + Math.random() * 15);
+    s.currentPos.copy(s.startPos);
+    groupRef.current?.quaternion.copy(camera.quaternion);
+
+    if (item.kind === 'note') {
+      drawNote(canvases.note, '…'); canvases.noteTex.needsUpdate = true;
+      loadNoteText(item.url)
+        .then(text => text || '（空白便签）')
+        .catch(() => `没有找到 ${item.url}`)
+        .then(text => {
+          if (token !== st.current.token) return;
+          drawNote(canvases.note, text); canvases.noteTex.needsUpdate = true;
+        });
+    } else {
+      const ctx = getAudioContext();
+      ctx.resume().catch(() => { /* 用户尚未与页面交互，等点击后再出声 */ });
+      loadAudioBuffer(item.url).then(buffer => {
+        if (token !== st.current.token) return;
+        const source = ctx.createBufferSource(); source.buffer = buffer;
+        const analyser = ctx.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.7;
+        source.connect(analyser); analyser.connect(ctx.destination);
+        const audio: PlayingAudio = { source, analyser, startAt: ctx.currentTime, duration: buffer.duration, ended: false };
+        source.onended = () => { audio.ended = true; };
+        source.start();
+        st.current.audio = audio;
+      }).catch(() => {
+        if (token === st.current.token) st.current.voiceError = true;
+      });
+    }
+  };
+
+  const hide = () => {
+    st.current.showing = false;
+    st.current.token++; // 作废还没完成的加载
+    stopAudio();
+  };
+
+  useFrame((stateObj, delta) => {
+    const group = groupRef.current; if (!group) return;
+    const s = st.current;
+    const camera = stateObj.camera;
+    const dt = Math.min(delta, 0.1);
+
+    // 食指朝上出现 → 随机展示一条；放下 → 飞回星空
+    const want = handMotion.current.point;
+    if (want && !s.showing) show(camera);
+    else if (!want && s.showing) hide();
+
+    if (!s.visible) { group.visible = false; return; }
+    group.visible = true;
+
+    const k = 1 - Math.exp(-cfg.speed * dt);
+    if (s.showing) {
+      camera.getWorldDirection(tmp.forward);
+      tmp.focusPos.copy(camera.position).addScaledVector(tmp.forward, cfg.distance);
+      s.currentPos.lerp(tmp.focusPos, k);
+      group.quaternion.slerp(camera.quaternion, k); // 正面朝向用户
+    } else {
+      s.currentPos.lerp(s.startPos, k * 0.6);
+    }
+    group.position.copy(s.currentPos);
+
+    s.appear = MathUtils.damp(s.appear, s.showing ? 1 : 0, cfg.speed, dt);
+    group.scale.setScalar(0.2 + 0.8 * s.appear);
+    if (!s.showing && s.appear < 0.02) { s.visible = false; group.visible = false; return; }
+
+    const isNote = s.kind === 'note';
+    if (noteMeshRef.current) {
+      noteMeshRef.current.visible = isNote;
+      (noteMeshRef.current.material as THREE.MeshBasicMaterial).opacity = s.appear;
+    }
+    if (voiceMeshRef.current) {
+      voiceMeshRef.current.visible = !isNote;
+      (voiceMeshRef.current.material as THREE.MeshBasicMaterial).opacity = s.appear;
+    }
+
+    // 语音条每帧重绘（音柱随声音跳动）
+    if (!isNote) {
+      const a = s.audio; const ctx = audioCtx;
+      let progress = 0; let playing = false; let duration = 0;
+      if (a && ctx) {
+        duration = a.duration;
+        progress = a.ended ? 1 : MathUtils.clamp((ctx.currentTime - a.startAt) / a.duration, 0, 1);
+        playing = !a.ended && ctx.state === 'running';
+        if (playing) a.analyser.getByteFrequencyData(s.freq);
+      }
+      drawVoice(canvases.voice, {
+        time: stateObj.clock.elapsedTime, progress, duration, playing,
+        locked: !!a && !!ctx && ctx.state !== 'running' && !a.ended,
+        error: s.voiceError,
+        freq: playing ? s.freq : null,
+      });
+      canvases.voiceTex.needsUpdate = true;
+    }
+  });
+
+  const tint = new THREE.Color(cfg.brightness, cfg.brightness, cfg.brightness);
+  return (
+    <group ref={groupRef} visible={false}>
+      <mesh ref={noteMeshRef} scale={[cfg.noteSize, cfg.noteSize, 1]} renderOrder={1000}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial map={canvases.noteTex} color={tint} transparent opacity={0} toneMapped={false} depthTest={false} depthWrite={false} />
+      </mesh>
+      <mesh ref={voiceMeshRef} scale={[cfg.voiceWidth, cfg.voiceWidth / 4, 1]} renderOrder={1000}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial map={canvases.voiceTex} color={tint} transparent opacity={0} toneMapped={false} depthTest={false} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+};
+
 // --- Main Scene Experience ---
 const MIN_POLAR_ANGLE = Math.PI / 6;   // 视角最高（俯视）
 const MAX_POLAR_ANGLE = Math.PI / 1.7; // 视角最低（仰视）
@@ -591,6 +964,9 @@ const Experience = ({ sceneState, handMotion, handActive }: { sceneState: 'CHAOS
         <Sparkles count={600} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
       </group>
 
+      {/* 便签 / 语音条使用世界坐标，不放进树的偏移组 */}
+      <MessageCard handMotion={handMotion} />
+
       <EffectComposer>
         <Bloom luminanceThreshold={0.8} luminanceSmoothing={0.1} intensity={1.5} radius={0.5} mipmapBlur />
         <Vignette eskil={false} offset={0.1} darkness={1.2} />
@@ -609,7 +985,24 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
     let gestureRecognizer: GestureRecognizer;
     let requestRef: number;
     const motion: HandMotion = handMotion.current;
-    const { flickThreshold, rotateAccel, tiltAccel, smoothing, pinchEnter, pinchExit, pinchIndexReach } = CONFIG.gesture;
+    const { flickThreshold, rotateAccel, tiltAccel, smoothing, pinchEnter, pinchExit, pinchIndexReach, pointScore, pointEnterMs, pointExitMs } = CONFIG.gesture;
+
+    // Pointing_Up 去抖：持续出现 pointEnterMs 才置为 true，持续消失 pointExitMs 才置为 false
+    let pointSince = 0; let pointLostSince = 0;
+    const updatePoint = (raw: boolean) => {
+      const now = performance.now();
+      if (raw) {
+        pointLostSince = 0;
+        if (!pointSince) pointSince = now;
+        if (!motion.point && now - pointSince >= pointEnterMs) motion.point = true;
+      } else {
+        pointSince = 0;
+        if (motion.point) {
+          if (!pointLostSince) pointLostSince = now;
+          if (now - pointLostSince >= pointExitMs) { motion.point = false; pointLostSince = 0; }
+        }
+      }
+    };
 
     const dist = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
       Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -644,8 +1037,8 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
           motion.handVx += ((x - motion.lastX) / dt - motion.handVx) * smoothing;
           motion.handVy += ((y - motion.lastY) / dt - motion.handVy) * smoothing;
         }
-        // 捏住照片时不拨动视角，保证照片静止展示
-        if (dt > 0 && dt < 0.25 && !motion.pinch) {
+        // 捏住照片 / 展示便签时不拨动视角，保证内容静止展示
+        if (dt > 0 && dt < 0.25 && !motion.pinch && !motion.point) {
           // 角加速度 ∝ 手速：拨得越快，树加速越猛；手停下后由惯性和摩擦接管
           // 摄像头原始画面未镜像：用户手向左拨 → 原始 x 增大 → 相机向右绕行 → 树向左转
           motion.velAz += overThreshold(motion.handVx) * rotateAccel * dt;
@@ -712,9 +1105,13 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
             if (results.gestures.length > 0) {
               const name = results.gestures[0][0].categoryName; const score = results.gestures[0][0].score;
               if (results.landmarks.length > 0) motion.pinch = detectPinch(results.landmarks[0]);
+              // 捏优先：捏的时候不认 Pointing_Up
+              updatePoint(!motion.pinch && name === "Pointing_Up" && score > pointScore);
               if (motion.pinch) {
                 // 捏的时候忽略张开/握拳分类，防止被误识别后触发散开或聚合
                 if (debugMode) onStatus("DETECTED: PINCH");
+              } else if (motion.point) {
+                if (debugMode) onStatus("DETECTED: Pointing_Up");
               } else if (score > 0.4) {
                  if (name === "Open_Palm") onGesture("CHAOS"); if (name === "Closed_Fist") onGesture("FORMED");
                  if (debugMode) onStatus(`DETECTED: ${name}`);
@@ -722,6 +1119,7 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
               if (results.landmarks.length > 0) trackHandMotion(results.landmarks[0]);
             } else {
               resetHandMotion();
+              updatePoint(false); // 手离开画面：超过 pointExitMs 后便签飞回
               if (debugMode) onStatus("AI READY: NO HAND");
             }
         }
@@ -743,10 +1141,21 @@ const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debu
 // --- App Entry ---
 export default function GrandTreeApp() {
   const [sceneState, setSceneState] = useState<'CHAOS' | 'FORMED'>('CHAOS');
-  const handMotion = useRef<HandMotion>({ lastX: null, lastY: null, lastT: 0, handVx: 0, handVy: 0, velAz: 0, velPolar: 0, active: false, pinch: false });
+  const handMotion = useRef<HandMotion>({ lastX: null, lastY: null, lastT: 0, handVx: 0, handVy: 0, velAz: 0, velPolar: 0, active: false, pinch: false, point: false });
   const [handActive, setHandActive] = useState(false);
   const [aiStatus, setAiStatus] = useState("INITIALIZING...");
   const [debugMode, setDebugMode] = useState(false);
+
+  // 浏览器要求用户与页面交互后才能播放声音：首次点击/按键时解锁音频
+  useEffect(() => {
+    const unlock = () => { getAudioContext().resume().catch(() => { /* ignore */ }); };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   return (
     <div style={{ width: '100vw', height: '100vh', backgroundColor: '#000', position: 'relative', overflow: 'hidden' }}>
