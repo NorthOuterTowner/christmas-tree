@@ -32,7 +32,6 @@ export const MAX_POLAR_ANGLE = Math.PI / 1.7; // 视角最低（仰视）
 // --- 视觉与交互配置 ---
 export const CONFIG = {
   colors: {
-    emerald: '#004225', // 纯正祖母绿
     gold: '#FFD700',
     silver: '#ECEFF1',
     red: '#D32F2F',
@@ -50,9 +49,41 @@ export const CONFIG = {
     foliage: 15000,
     ornaments: 100,   // 拍立得照片数量（100 张约覆盖树表面的一半，过多会遮住树叶和装饰）
     elements: 200,    // 圣诞元素数量
-    lights: 400       // 彩灯数量
+    lights: 400,      // 彩灯数量
+    sparkles: 300     // 树周围浮动的银色闪光点（加入下雪后从 600 减到 300，避免画面过满）
   },
-  tree: { height: 22, radius: 9 }, // 树体尺寸
+  snow: {
+    // 下雪：只在树聚合时出现，散开时淡出。范围是围绕树的圆柱，使用世界坐标，不随相机转动
+    areaRadius: 40,          // 圆柱半径
+    areaHeight: 50,          // 圆柱高度
+    areaCenterY: 0,          // 圆柱中心的高度
+    fadeSpeed: 1.2,          // 出现 / 消失的速度
+    brightness: 0.7,         // 雪的亮度，低于 Bloom 阈值 0.8，避免被光晕冲成白团
+    // 雪粒：细小的柔光点，数量多、下落快
+    grains: { count: 2500, size: 100, maxSize: 12, fallSpeed: 3.0, sway: 0.6, spin: 0 },
+    // 雪花：六角形贴图，数量少、个头大、下落慢，边飘边转
+    flakes: { count: 200, size: 500, maxSize: 64, fallSpeed: 1.2, sway: 1.5, spin: 0.8 }
+  },
+  tree: {
+    height: 22, radius: 9,   // 树体尺寸（底部半径）
+    // 分层轮廓：每层底部最宽、向上收窄，形成一层层枝叶的外形。树叶、照片、装饰、彩灯都沿这个轮廓分布
+    tiers: 6,                // 层数，设为 0 则是光滑的圆锥
+    tierDepth: 0.3           // 每层顶部相对底部收窄的比例 (0~1)
+  },
+  foliage: {
+    // 树叶粒子
+    palette: ['#004225', '#0B6623', '#1E7B34', '#2E8B57'], // 随机选取的几种绿色，避免整棵树只有一个颜色
+    tipColor: '#7CCB7A',     // 越靠近树表面，颜色越向这种浅绿过渡，像枝叶的嫩尖
+    tipMix: 0.45,            // 最外层向 tipColor 过渡的程度 (0~1)
+    glintColor: '#FFE9A8',   // 点缀在枝叶间的暖金色光点
+    glintRatio: 0.03,        // 金色光点的比例
+    glintSize: 1.8,          // 金色光点相对普通粒子的大小
+    twinkle: 0.15,           // 普通粒子的明暗起伏幅度
+    glintTwinkle: 0.8,       // 金色光点的闪烁幅度
+    shellBias: 0.35,         // 半径采样指数：0.5 为体积内均匀，越小越集中在树表面（树心的粒子看不见）
+    size: 60,                // 粒子基础大小
+    brightness: 1.0          // 整体亮度
+  },
   photos: {
     // 挂在树上的拍立得照片
     bigRatio: 0.1,           // 大尺寸照片的比例

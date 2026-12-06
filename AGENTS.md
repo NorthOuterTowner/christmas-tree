@@ -42,6 +42,7 @@ src/
 │  ├─ FairyLights.tsx          彩灯
 │  ├─ TopStar.tsx              树顶五角星，可贴 top 照片
 │  ├─ MessageCard.tsx          便签 / 语音条；"食指朝上"手势触发
+│  ├─ Snowfall.tsx             下雪（雪粒 + 雪花），只在树聚合时出现
 │  └─ useGestureCamera.ts      根据手势角速度旋转相机（惯性、俯仰限位）
 ├─ gesture/
 │  ├─ GestureController.tsx    加载模型、打开摄像头、逐帧识别、调试画面
@@ -52,9 +53,10 @@ src/
 ├─ lib/
 │  ├─ assets.ts                读取文件夹清单、读取文本、识别回退的 index.html
 │  ├─ audio.ts                 共享 AudioContext、音频解码缓存
-│  ├─ treeShape.ts             树体 / 树表面（按面积均匀）/ 散开位置的随机采样
+│  ├─ treeShape.ts             树的分层轮廓、树体 / 树表面（按体积 / 面积均匀）/ 散开位置的随机采样
 │  ├─ ornamentGeometry.ts      礼物盒、彩球、糖果棒的程序化造型和条纹贴图
-│  └─ messageCanvas.ts         在 Canvas 上绘制便签和语音条
+│  ├─ messageCanvas.ts         在 Canvas 上绘制便签和语音条
+│  └─ snowflakeTexture.ts      在 Canvas 上绘制六角雪花贴图
 └─ ui/Hud.tsx                  DEBUG 按钮、AI 状态文字
 vite.config.ts                 media-manifest 与 prune-public-assets 两个构建插件
 public/                        运行时资源，原样复制进 dist/
@@ -74,12 +76,14 @@ scripts/package.ps1            一键打包脚本
 | 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
 | 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx` |
 | 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
-| 树叶的形态和着色 | `src/scene/Foliage.tsx` |
+| 树叶的颜色、光点、闪烁、大小、亮度 | `src/config.ts` 的 `CONFIG.foliage`；着色器在 `src/scene/Foliage.tsx` |
+| 树的轮廓（层数、每层收窄程度） | `src/config.ts` 的 `CONFIG.tree`；轮廓函数为 `src/lib/treeShape.ts` 的 `treeRadiusAt`，树叶、照片、装饰、彩灯都按它分布 |
 | 装饰的造型（丝带、挂扣、弯钩、条纹） | `src/lib/ornamentGeometry.ts` |
 | 装饰的材质、挂放姿态、翻滚 | `src/scene/ChristmasElements.tsx`，挂放速度在 `CONFIG.decorations` |
 | 照片的数量、大照片比例、亮度 | `src/config.ts` 的 `CONFIG.counts.ornaments`、`CONFIG.photos` |
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
 | 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts` |
+| 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts` |
 | 便签和语音条的外观 | `src/lib/messageCanvas.ts` |
 | 便签和语音条的飞入飞出、播放逻辑 | `src/scene/MessageCard.tsx`，展示参数在 `CONFIG.messages` |
 | 支持的文件后缀（照片、便签、语音） | `vite.config.ts` 的 `MEDIA_MANIFESTS` |

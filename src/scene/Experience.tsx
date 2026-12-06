@@ -11,6 +11,7 @@ import { FairyLights } from './FairyLights';
 import { Foliage } from './Foliage';
 import { MessageCard } from './MessageCard';
 import { PhotoOrnaments } from './PhotoOrnaments';
+import { Snowfall } from './Snowfall';
 import { TopStar } from './TopStar';
 import { useGestureCamera } from './useGestureCamera';
 
@@ -48,10 +49,11 @@ export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
           <FairyLights state={sceneState} />
           <TopStar state={sceneState} photo={photos.top} />
         </Suspense>
-        <Sparkles count={600} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
+        <Sparkles count={CONFIG.counts.sparkles} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
       </group>
 
-      {/* 便签 / 语音条使用世界坐标，不放进树的偏移组 */}
+      {/* 下雪、便签 / 语音条使用世界坐标，不放进树的偏移组 */}
+      <Snowfall state={sceneState} />
       <MessageCard handMotion={handMotion} />
 
       <EffectComposer>
