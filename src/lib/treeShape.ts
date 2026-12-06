@@ -1,0 +1,32 @@
+// 树形与散开位置的随机采样
+import * as THREE from 'three';
+import { CONFIG } from '../config';
+
+// 树体（圆锥）内部随机一点：树叶粒子使用
+export const getTreeVolumePosition = (): [number, number, number] => {
+  const h = CONFIG.tree.height; const rBase = CONFIG.tree.radius;
+  const y = (Math.random() * h) - (h / 2); const normalizedY = (y + (h / 2)) / h;
+  const currentRadius = rBase * (1 - normalizedY); const theta = Math.random() * Math.PI * 2;
+  const r = Math.random() * currentRadius;
+  return [r * Math.cos(theta), y, r * Math.sin(theta)];
+};
+
+// 树表面随机一点：半径先乘 radiusScale，再向外扩 radiusOffset（照片、彩灯挂在表面略外侧，装饰略内侧）
+export const getTreeSurfacePosition = (radiusScale = 1, radiusOffset = 0) => {
+  const h = CONFIG.tree.height;
+  const y = (Math.random() * h) - (h / 2);
+  const radius = CONFIG.tree.radius * (1 - (y + (h / 2)) / h) * radiusScale + radiusOffset;
+  const theta = Math.random() * Math.PI * 2;
+  return new THREE.Vector3(radius * Math.cos(theta), y, radius * Math.sin(theta));
+};
+
+// 以原点为中心、边长为 size 的立方体内随机一点：散开状态的位置
+export const randomInCube = (size: number) =>
+  new THREE.Vector3((Math.random() - 0.5) * size, (Math.random() - 0.5) * size, (Math.random() - 0.5) * size);
+
+// 随机欧拉角（各轴 0~π）
+export const randomEuler = () =>
+  new THREE.Euler(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+
+// 从数组中随机取一项
+export const pick = <T,>(items: readonly T[]) => items[Math.floor(Math.random() * items.length)];

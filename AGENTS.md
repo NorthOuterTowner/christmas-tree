@@ -1,0 +1,149 @@
+# 代码导航与修改约定
+
+本文供修改本项目的 AI 编码助手阅读，说明各项功能对应的代码位置、模块之间的数据流，以及修改时需要同步的文件。面向用户的安装和使用说明请参见 [README](README.md)。
+
+## 项目概况
+
+本项目是一个可用手势控制的 3D 圣诞树网页应用，同时通过 Tauri 封装为 Windows 桌面应用。
+
+| 部分 | 技术 |
+| --- | --- |
+| 前端 | React 18、Vite 5、TypeScript |
+| 3D 渲染 | three.js 0.169、@react-three/fiber 8、@react-three/drei 9、@react-three/postprocessing 2 |
+| 手势识别 | @mediapipe/tasks-vision，模型和 wasm 从 `public/mediapipe/` 本地加载 |
+| 桌面端 | Tauri 2（`src-tauri/`），打包为 NSIS 安装包 |
+
+常用命令如下：
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run dev` | 启动开发服务器，端口固定为 5173 |
+| `npm run build` | 类型检查（`tsc -b`）后构建到 `dist/` |
+| `npm run build:web` | 只构建，不做类型检查；Tauri 打包时使用 |
+| `npm run lint` | ESLint 检查 |
+| `npm run tauri:dev` | 生成图标后在桌面窗口中运行 |
+| `npm run package` | 一键打包，等同于双击 `package.bat`，安装包输出到 `release/` |
+
+项目没有测试框架。
+
+## 目录结构
+
+```text
+src/
+├─ main.tsx                    React 挂载入口
+├─ App.tsx                     应用外壳：组合 Canvas、手势识别和界面覆盖层，持有全局状态
+├─ config.ts                   资源路径、颜色、数量、手势阈值、展示参数
+├─ types.ts                    共享类型：SceneState、HandMotion
+├─ scene/                      3D 场景（均在 <Canvas> 内运行）
+│  ├─ Experience.tsx           组合相机、灯光、环境贴图、后期处理和下列各部分
+│  ├─ Foliage.tsx              树叶粒子及其着色器
+│  ├─ PhotoOrnaments.tsx       拍立得照片；"捏"手势让一张照片飞到面前
+│  ├─ ChristmasElements.tsx    礼物盒、彩球、糖果棒
+│  ├─ FairyLights.tsx          彩灯
+│  ├─ TopStar.tsx              树顶五角星，可贴 top 照片
+│  ├─ MessageCard.tsx          便签 / 语音条；"食指朝上"手势触发
+│  └─ useGestureCamera.ts      根据手势角速度旋转相机（惯性、俯仰限位）
+├─ gesture/
+│  ├─ GestureController.tsx    加载模型、打开摄像头、逐帧识别、调试画面
+│  └─ handTracking.ts          手势规则：捏、食指朝上、拨动、张开/握拳
+├─ hooks/
+│  ├─ usePhotos.ts             按清单加载照片，失败的跳过
+│  └─ useAudioUnlock.ts        首次点击或按键时解锁 AudioContext
+├─ lib/
+│  ├─ assets.ts                读取文件夹清单、读取文本、识别回退的 index.html
+│  ├─ audio.ts                 共享 AudioContext、音频解码缓存
+│  ├─ treeShape.ts             树体 / 树表面 / 散开位置的随机采样
+│  └─ messageCanvas.ts         在 Canvas 上绘制便签和语音条
+└─ ui/Hud.tsx                  DEBUG 按钮、AI 状态文字
+vite.config.ts                 media-manifest 与 prune-public-assets 两个构建插件
+public/                        运行时资源，原样复制进 dist/
+src-tauri/                     Tauri 桌面端（main.rs、Cargo.toml、tauri.conf.json）
+scripts/package.ps1            一键打包脚本
+```
+
+`src/App.css` 和 `src/assets/react.svg` 当前没有被引用。
+
+## 按需求查找代码 {#where-to-change}
+
+| 需求 | 需要阅读和修改的文件 |
+| --- | --- |
+| 调整颜色、粒子数量、树的尺寸 | `src/config.ts` 的 `CONFIG.colors`、`CONFIG.counts`、`CONFIG.tree` |
+| 调整拨动灵敏度、惯性、捏和食指朝上的阈值 | `src/config.ts` 的 `CONFIG.gesture` |
+| 新增或修改手势 | `src/gesture/handTracking.ts` 的 `processFrame`；需要新的共享状态时，同时修改 `src/types.ts` 的 `HandMotion` 和 `handTracking.ts` 的 `createHandMotion` |
+| 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
+| 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx` |
+| 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
+| 树叶的形态和着色 | `src/scene/Foliage.tsx` |
+| 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
+| 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts` |
+| 便签和语音条的外观 | `src/lib/messageCanvas.ts` |
+| 便签和语音条的飞入飞出、播放逻辑 | `src/scene/MessageCard.tsx`，展示参数在 `CONFIG.messages` |
+| 支持的文件后缀（照片、便签、语音） | `vite.config.ts` 的 `MEDIA_MANIFESTS` |
+| 更换环境贴图 | `src/config.ts` 的 `ENVIRONMENT_HDR`，同时修改 `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
+| 界面按钮和状态文字 | `src/ui/Hud.tsx` |
+| 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
+| 打包流程 | `scripts/package.ps1` |
+
+## 数据流 {#data-flow}
+
+应用中有两类状态，传递方式不同：
+
+| 状态 | 存放位置 | 写入方 | 读取方 |
+| --- | --- | --- | --- |
+| `sceneState`（`'CHAOS'` 散开 / `'FORMED'` 聚合） | `App.tsx` 中的 React state | `GestureController` 通过 `onGesture` | 各场景组件的 `state` 属性 |
+| `handMotion`（手速、角速度、是否捏、是否食指朝上） | `App.tsx` 中的 `useRef`，类型为 `HandMotion` | `handTracking.ts`，每个识别帧更新 | 场景组件在 `useFrame` 中读取 |
+
+`handMotion` 每秒更新几十次，因此放在 ref 中，避免每帧触发 React 重渲染。新增的逐帧状态同样放进 `HandMotion`，不要改用 React state。
+
+手势的判定优先级为：捏 > 食指朝上 > 张开手掌 / 握拳。捏或食指朝上时，不切换散开和聚合，也不拨动视角。手势与效果的对应关系如下：
+
+| 手势 | 判定位置 | 效果 | 效果位置 |
+| --- | --- | --- | --- |
+| 张开手掌 `Open_Palm` | `processFrame` | 树散开 | 各场景组件 |
+| 握拳 `Closed_Fist` | `processFrame` | 树聚合 | 各场景组件 |
+| 手掌快速左右 / 上下移动 | `trackHandMotion` | 视角按惯性旋转 / 俯仰 | `useGestureCamera.ts` |
+| 捏（拇指尖与食指尖靠近） | `detectPinch` | 树散开时一张照片飞到面前 | `PhotoOrnaments.tsx` |
+| 食指朝上 `Pointing_Up` | `updatePoint`（带去抖） | 随机一条便签或语音飞到面前 | `MessageCard.tsx` |
+
+摄像头原始画面没有镜像，调试画面通过 CSS `scaleX(-1)` 镜像显示。因此用户的手向左移时，原始坐标 x 增大，`handTracking.ts` 中的方向换算依赖这一点。
+
+## 资源加载 {#assets}
+
+`public/photos/`、`public/notes/`、`public/voices/` 的文件列表不在代码中硬编码，加载流程如下：
+
+1. `vite.config.ts` 的 media-manifest 插件统计文件夹中后缀符合 `MEDIA_MANIFESTS` 的文件，生成 `<文件夹>/index.json`。开发模式下每次请求时实时生成，构建时写入 `dist/`。
+2. 页面启动时，`lib/assets.ts` 的 `loadManifest` 读取清单，得到文件地址列表。
+3. 照片由 `usePhotos` 一次性加载；便签和语音在手势触发时才加载。
+
+开发服务器和 Tauri 对不存在的路径都会返回 `index.html`，状态码仍为 200，因此读取文件时要检查内容是否为 HTML，现有的 `looksLikeHtml`、`isHtmlContentType` 已经做了这一步。新增的资源请求请复用这些函数，否则不存在的文件会被当成正常内容显示。
+
+上述三个文件夹的内容已加入 `.gitignore`，仓库中没有用户的照片、便签和语音。代码需要在这些文件夹为空时正常运行。
+
+prune-public-assets 插件会在构建后删除 `dist/hdri/` 和 `dist/models/` 中不在 `keep` 列表里的文件，以减小安装包体积。代码中新用到这两个目录的文件时，必须把文件名加入 `keep`，否则桌面端会找不到该文件。
+
+## 编码约定 {#conventions}
+
+1. 可调参数放在 `src/config.ts`，组件中不写新的魔法数字。
+2. 代码注释使用中文，与现有代码保持一致。
+3. 组件使用具名导出（`export const Xxx`），只有 `App.tsx` 使用默认导出。一个 `.tsx` 文件只导出组件，工具函数和 hook 放在 `.ts` 文件中，否则 `eslint-plugin-react-refresh` 会报警告。
+4. tsconfig 开启了 `verbatimModuleSyntax` 和 `erasableSyntaxOnly`，因此只用于类型的导入必须写成 `import type`，并且不能使用 `enum`、`namespace` 和构造函数参数属性。
+5. `useFrame` 中不创建新对象，临时的 `Vector3`、`Quaternion` 用 `useMemo` 预先创建后复用。每帧变化的值直接修改 three.js 对象，不通过 React 属性传递。
+6. 自行创建的纹理、材质和几何体在组件卸载时调用 `dispose()`，具体写法请参考 `usePhotos.ts` 和 `TopStar.tsx`。
+7. 资源可能缺失或加载失败，加载代码捕获错误后跳过，不要让异常传到 `<Suspense>` 导致整个场景无法显示。
+
+## 修改后需要同步的内容 {#sync}
+
+| 修改内容 | 需要同步的位置 |
+| --- | --- |
+| 手势的种类或含义 | `README.md` 的手势控制说明 |
+| 环境贴图或模型文件 | `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
+| 照片、便签、语音的后缀或目录 | `vite.config.ts` 的 `MEDIA_MANIFESTS`、`src/config.ts` 的目录常量、`README.md` |
+| 开发服务器端口 | `vite.config.ts` 的 `server.port` 与 `src-tauri/tauri.conf.json` 的 `devUrl` |
+| 应用名称或版本号 | `src-tauri/tauri.conf.json` 与 `src-tauri/Cargo.toml` |
+
+## 工作方式 {#workflow}
+
+1. 未经用户要求，不编写测试文件。
+2. 不执行 `npm run package`、`package.bat` 或 `tauri build`，也不安装生成的安装包。Rust 首次编译需要几分钟，并且需要联网下载依赖。
+3. `npm run build` 中的 `tsc -b` 需要 TypeScript 5.8 及以上版本才能识别 `erasableSyntaxOnly`。如果报错 `TS5023: Unknown compiler option 'erasableSyntaxOnly'`，说明本机安装的 TypeScript 版本低于 `package.json` 的要求，请先执行 `npm install`。
+4. 修改完成后，说明改动了哪些文件，以及哪些内容没有经过运行验证。

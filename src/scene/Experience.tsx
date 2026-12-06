@@ -1,0 +1,63 @@
+// 主场景：相机、灯光、环境、树的各个组成部分、后期处理
+import { Suspense, useRef } from 'react';
+import type { MutableRefObject } from 'react';
+import { OrbitControls, Environment, PerspectiveCamera, Stars, Sparkles } from '@react-three/drei';
+import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
+import { CONFIG, ENVIRONMENT_HDR, MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from '../config';
+import { usePhotos } from '../hooks/usePhotos';
+import type { HandMotion, SceneState } from '../types';
+import { ChristmasElements } from './ChristmasElements';
+import { FairyLights } from './FairyLights';
+import { Foliage } from './Foliage';
+import { MessageCard } from './MessageCard';
+import { PhotoOrnaments } from './PhotoOrnaments';
+import { TopStar } from './TopStar';
+import { useGestureCamera } from './useGestureCamera';
+
+type Props = {
+  sceneState: SceneState;
+  handMotion: MutableRefObject<HandMotion>;
+  handActive: boolean; // 检测到手时暂停自动旋转
+};
+
+export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const controlsRef = useRef<any>(null);
+  const photos = usePhotos(); // 照片缺失时为空，不影响其余场景
+  useGestureCamera(controlsRef, handMotion);
+
+  return (
+    <>
+      <PerspectiveCamera makeDefault position={[0, 8, 60]} fov={45} />
+      <OrbitControls ref={controlsRef} enablePan={false} enableZoom={true} minDistance={30} maxDistance={120} autoRotate={!handActive && sceneState === 'FORMED'} autoRotateSpeed={0.3} minPolarAngle={MIN_POLAR_ANGLE} maxPolarAngle={MAX_POLAR_ANGLE} />
+
+      <color attach="background" args={['#000300']} />
+      <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade speed={1} />
+      <Environment files={ENVIRONMENT_HDR} background={false} />
+
+      <ambientLight intensity={0.4} color="#003311" />
+      <pointLight position={[30, 30, 30]} intensity={100} color={CONFIG.colors.warmLight} />
+      <pointLight position={[-30, 10, -30]} intensity={50} color={CONFIG.colors.gold} />
+      <pointLight position={[0, -20, 10]} intensity={30} color="#ffffff" />
+
+      <group position={[0, -6, 0]}>
+        <Foliage state={sceneState} />
+        <Suspense fallback={null}>
+          {photos.body.length > 0 && <PhotoOrnaments state={sceneState} handMotion={handMotion} textures={photos.body} />}
+          <ChristmasElements state={sceneState} />
+          <FairyLights state={sceneState} />
+          <TopStar state={sceneState} photo={photos.top} />
+        </Suspense>
+        <Sparkles count={600} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
+      </group>
+
+      {/* 便签 / 语音条使用世界坐标，不放进树的偏移组 */}
+      <MessageCard handMotion={handMotion} />
+
+      <EffectComposer>
+        <Bloom luminanceThreshold={0.8} luminanceSmoothing={0.1} intensity={1.5} radius={0.5} mipmapBlur />
+        <Vignette eskil={false} offset={0.1} darkness={1.2} />
+      </EffectComposer>
+    </>
+  );
+};

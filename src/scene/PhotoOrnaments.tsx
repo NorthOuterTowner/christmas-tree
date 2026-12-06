@@ -1,0 +1,185 @@
+// 拍立得照片（双面）：挂在树上 / 散开漂浮；树散开时"捏"手势让一张照片飞到用户面前
+import { useMemo, useRef } from 'react';
+import type { MutableRefObject } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { MathUtils } from 'three';
+import { CONFIG } from '../config';
+import { getTreeSurfacePosition, pick, randomEuler, randomInCube } from '../lib/treeShape';
+import type { HandMotion, SceneState } from '../types';
+
+type Props = {
+  state: SceneState;
+  handMotion: MutableRefObject<HandMotion>;
+  textures: THREE.Texture[]; // 至少有一张；没有照片时由上层直接不渲染本组件
+};
+
+// 设置一张拍立得正反两面照片的自发光强度
+const setPhotoEmissive = (group: THREE.Object3D, value: number) => {
+  for (const side of group.children) {
+    const photoMesh = side.children[0] as THREE.Mesh | undefined;
+    if (photoMesh?.material) (photoMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = value;
+  }
+};
+
+export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
+  const count = CONFIG.counts.ornaments;
+  const groupRef = useRef<THREE.Group>(null);
+
+  // 捏住时被选中飞到面前的照片下标（-1 表示没有）
+  const focusIndex = useRef(-1);
+  const lastFocusIndex = useRef(-1);
+  // 复用的临时对象，避免每帧分配
+  const tmp = useMemo(() => ({
+    focusPos: new THREE.Vector3(),
+    forward: new THREE.Vector3(),
+    focusQuat: new THREE.Quaternion(),
+    parentQuat: new THREE.Quaternion(),
+  }), []);
+
+  const borderGeometry = useMemo(() => new THREE.PlaneGeometry(1.2, 1.5), []);
+  const photoGeometry = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+
+  const data = useMemo(() => {
+    return new Array(count).fill(0).map((_, i) => {
+      const chaosPos = randomInCube(70);
+      const targetPos = getTreeSurfacePosition(1, 0.5);
+
+      const isBig = Math.random() < 0.2;
+      const baseScale = isBig ? 2.2 : 0.8 + Math.random() * 0.6;
+      const weight = 0.8 + Math.random() * 1.2;
+      const borderColor = pick(CONFIG.colors.borders);
+
+      const rotationSpeed = {
+        x: (Math.random() - 0.5) * 1.0,
+        y: (Math.random() - 0.5) * 1.0,
+        z: (Math.random() - 0.5) * 1.0
+      };
+      const chaosRotation = randomEuler();
+
+      return {
+        chaosPos, targetPos, scale: baseScale, weight,
+        textureIndex: i % textures.length,
+        borderColor,
+        currentPos: chaosPos.clone(),
+        currentScale: baseScale,
+        currentEmissive: 1.0,
+        returning: false,
+        chaosRotation,
+        rotationSpeed,
+        wobbleOffset: Math.random() * 10,
+        wobbleSpeed: 0.5 + Math.random() * 0.5
+      };
+    });
+  }, [textures, count]);
+
+  useFrame((stateObj, delta) => {
+    if (!groupRef.current) return;
+    const isFormed = state === 'FORMED';
+    const time = stateObj.clock.elapsedTime;
+    const dt = Math.min(delta, 0.1);
+    const focusCfg = CONFIG.focus;
+
+    // --- 捏：仅在树散开时，从星空中挑一张照片飞到面前；松开后飞回 ---
+    const wantFocus = !isFormed && handMotion.current.pinch;
+    if (wantFocus && focusIndex.current === -1) {
+      let idx = Math.floor(Math.random() * count);
+      if (count > 1 && idx === lastFocusIndex.current) idx = (idx + 1) % count; // 避免连续两次是同一张
+      focusIndex.current = idx;
+      lastFocusIndex.current = idx;
+    } else if (!wantFocus) {
+      focusIndex.current = -1;
+    }
+
+    // 计算"用户面前"的目标位置与朝向（换算到本组的局部坐标系）
+    const camera = stateObj.camera;
+    if (focusIndex.current !== -1) {
+      camera.getWorldDirection(tmp.forward);
+      tmp.focusPos.copy(camera.position).addScaledVector(tmp.forward, focusCfg.distance);
+      groupRef.current.worldToLocal(tmp.focusPos);
+      // 照片正面 (+Z) 朝向相机：取相机朝向，并抵消父级旋转
+      groupRef.current.getWorldQuaternion(tmp.parentQuat).invert();
+      tmp.focusQuat.copy(tmp.parentQuat).multiply(camera.quaternion);
+    }
+
+    groupRef.current.children.forEach((group, i) => {
+      const objData = data[i];
+      const isFocused = i === focusIndex.current;
+
+      // 缩放与自发光：被选中的照片放大并降低亮度，其余恢复原状
+      const targetScale = isFocused ? focusCfg.scale : objData.scale;
+      const targetEmissive = isFocused ? focusCfg.emissive : 1.0;
+      objData.currentScale = MathUtils.damp(objData.currentScale, targetScale, focusCfg.speed, dt);
+      group.scale.setScalar(objData.currentScale);
+      if (Math.abs(objData.currentEmissive - targetEmissive) > 1e-3) {
+        objData.currentEmissive = MathUtils.damp(objData.currentEmissive, targetEmissive, focusCfg.speed, dt);
+        setPhotoEmissive(group, objData.currentEmissive);
+      }
+
+      if (isFocused) {
+        objData.returning = true; // 松开后标记为"飞回中"
+        // 飞到面前，正向静止展示
+        const k = 1 - Math.exp(-focusCfg.speed * dt);
+        objData.currentPos.lerp(tmp.focusPos, k);
+        group.position.copy(objData.currentPos);
+        group.quaternion.slerp(tmp.focusQuat, k);
+        return;
+      }
+
+      const target = isFormed ? objData.targetPos : objData.chaosPos;
+      // 刚松开的照片以较快速度飞回星空中原来的位置，到位后恢复正常漂浮
+      if (objData.returning && objData.currentPos.distanceToSquared(target) < 1) objData.returning = false;
+      const lerpSpeed = isFormed ? 0.8 * objData.weight : objData.returning ? focusCfg.speed * 0.5 : 0.5;
+      objData.currentPos.lerp(target, Math.min(1, delta * lerpSpeed));
+      group.position.copy(objData.currentPos);
+
+      if (isFormed) {
+        const targetLookPos = new THREE.Vector3(group.position.x * 2, group.position.y + 0.5, group.position.z * 2);
+        group.lookAt(targetLookPos);
+
+        const wobbleX = Math.sin(time * objData.wobbleSpeed + objData.wobbleOffset) * 0.05;
+        const wobbleZ = Math.cos(time * objData.wobbleSpeed * 0.8 + objData.wobbleOffset) * 0.05;
+        group.rotation.x += wobbleX;
+        group.rotation.z += wobbleZ;
+      } else {
+        group.rotation.x += delta * objData.rotationSpeed.x;
+        group.rotation.y += delta * objData.rotationSpeed.y;
+        group.rotation.z += delta * objData.rotationSpeed.z;
+      }
+    });
+  });
+
+  // 一面拍立得：照片 + 下方加宽的相纸边框
+  const renderFace = (texture: THREE.Texture, borderColor: string) => (
+    <>
+      <mesh geometry={photoGeometry}>
+        <meshStandardMaterial
+          map={texture}
+          roughness={0.5} metalness={0}
+          emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={1.0}
+          side={THREE.FrontSide}
+        />
+      </mesh>
+      <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]}>
+        <meshStandardMaterial color={borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
+      </mesh>
+    </>
+  );
+
+  return (
+    <group ref={groupRef}>
+      {data.map((obj, i) => (
+        <group key={i} scale={[obj.scale, obj.scale, obj.scale]} rotation={state === 'CHAOS' ? obj.chaosRotation : [0, 0, 0]}>
+          {/* 正面 */}
+          <group position={[0, 0, 0.015]}>
+            {renderFace(textures[obj.textureIndex], obj.borderColor)}
+          </group>
+          {/* 背面 */}
+          <group position={[0, 0, -0.015]} rotation={[0, Math.PI, 0]}>
+            {renderFace(textures[obj.textureIndex], obj.borderColor)}
+          </group>
+        </group>
+      ))}
+    </group>
+  );
+};

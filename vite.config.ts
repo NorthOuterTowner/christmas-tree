@@ -70,7 +70,7 @@ function mediaManifest(rules: typeof MEDIA_MANIFESTS): Plugin {
 // 这里列出"代码没有用到"的目录：构建后只保留 keep 中的文件，其余删除，以减小安装包体积。
 // 注意：如果在代码里换用了别的 HDR / 模型，需要把对应文件名加进 keep。
 const PRUNE_PUBLIC_DIRS: { dir: string; keep: string[] }[] = [
-  { dir: 'hdri', keep: ['dikhololo_night_1k.hdr'] }, // <Environment files="/hdri/dikhololo_night_1k.hdr" />
+  { dir: 'hdri', keep: ['dikhololo_night_1k.hdr'] }, // 与 src/config.ts 中的 ENVIRONMENT_HDR 保持一致
   { dir: 'models', keep: [] },                         // 目前没有用到任何模型
 ]
 
