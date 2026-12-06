@@ -26,3 +26,6 @@ dist-ssr
 public/photos/*
 public/notes/*
 public/voices/*
+
+# youzi-imgmin 压缩备份与报告
+.imgmin/
