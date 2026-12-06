@@ -33,7 +33,7 @@ export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
       <OrbitControls ref={controlsRef} enablePan={false} enableZoom={true} minDistance={30} maxDistance={120} autoRotate={!handActive && sceneState === 'FORMED'} autoRotateSpeed={0.3} minPolarAngle={MIN_POLAR_ANGLE} maxPolarAngle={MAX_POLAR_ANGLE} />
 
       <color attach="background" args={['#000300']} />
-      <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade speed={1} />
+      <Stars radius={CONFIG.stars.radius} depth={CONFIG.stars.depth} count={CONFIG.stars.count} factor={CONFIG.stars.factor} saturation={0} fade speed={1} />
       <Environment files={ENVIRONMENT_HDR} background={false} />
 
       <ambientLight intensity={0.4} color="#003311" />
@@ -49,7 +49,7 @@ export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
           <FairyLights state={sceneState} />
           <TopStar state={sceneState} photo={photos.top} />
         </Suspense>
-        <Sparkles count={CONFIG.counts.sparkles} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
+        <Sparkles count={CONFIG.sparkles.count} scale={CONFIG.sparkles.scale} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
       </group>
 
       {/* 下雪、便签 / 语音条使用世界坐标，不放进树的偏移组 */}
@@ -58,7 +58,8 @@ export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
 
       <EffectComposer>
         <Bloom luminanceThreshold={0.8} luminanceSmoothing={0.1} intensity={1.5} radius={0.5} mipmapBlur />
-        <Vignette eskil={false} offset={0.1} darkness={1.2} />
+        {/* 暗角：darkness 过高会把画面四周压成纯黑 */}
+        <Vignette eskil={false} offset={0.1} darkness={0.8} />
       </EffectComposer>
     </>
   );

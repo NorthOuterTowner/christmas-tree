@@ -49,20 +49,36 @@ export const CONFIG = {
     foliage: 15000,
     ornaments: 100,   // 拍立得照片数量（100 张约覆盖树表面的一半，过多会遮住树叶和装饰）
     elements: 200,    // 圣诞元素数量
-    lights: 400,      // 彩灯数量
-    sparkles: 300     // 树周围浮动的银色闪光点（加入下雪后从 600 减到 300，避免画面过满）
+    lights: 400       // 彩灯数量
+  },
+  sparkles: {
+    // 树周围浮动的银色闪光点。范围贴近树的轮廓，看起来是一圈光晕；范围过大时拉远镜头会看出方形边界
+    count: 300,
+    scale: [24, 26, 24] as [number, number, number] // 分布范围（长方体的长、高、宽），以树的中心为中心
+  },
+  stars: {
+    // 星空：分布在半径 radius ~ radius + depth 的球壳上。
+    // radius 需明显大于相机最远距离（Experience.tsx 中 OrbitControls 的 maxDistance = 120），
+    // 否则镜头拉远后会进入球壳内部，画面边缘的星星变得稀疏
+    radius: 200,
+    depth: 100,
+    count: 5000,
+    factor: 6                // 星星大小；球壳越远星星越小，需要相应调大
   },
   snow: {
-    // 下雪：只在树聚合时出现，散开时淡出。范围是围绕树的圆柱，使用世界坐标，不随相机转动
-    areaRadius: 40,          // 圆柱半径
-    areaHeight: 50,          // 圆柱高度
-    areaCenterY: 0,          // 圆柱中心的高度
+    // 下雪：只在树聚合时出现，散开时淡出。
+    // 雪在一个跟随镜头的方框内循环（方框中心位于镜头前方），镜头移到哪里周围都有雪；
+    // 雪的位置仍是世界坐标，转动视角时雪不会跟着转
+    boxSize: 100,            // 方框的长和宽
+    boxHeight: 60,           // 方框的高度
+    forwardOffset: 40,       // 方框中心在镜头前方的距离，让大部分雪落在镜头能看到的地方
+    edgeFade: 4,             // 方框边缘的淡入淡出宽度，雪循环到另一侧时不会突然出现
     fadeSpeed: 1.2,          // 出现 / 消失的速度
     brightness: 0.7,         // 雪的亮度，低于 Bloom 阈值 0.8，避免被光晕冲成白团
     // 雪粒：细小的柔光点，数量多、下落快
-    grains: { count: 2500, size: 100, maxSize: 12, fallSpeed: 3.0, sway: 0.6, spin: 0 },
+    grains: { count: 5000, size: 100, maxSize: 12, fallSpeed: 3.0, sway: 0.6, spin: 0 },
     // 雪花：六角形贴图，数量少、个头大、下落慢，边飘边转
-    flakes: { count: 200, size: 500, maxSize: 64, fallSpeed: 1.2, sway: 1.5, spin: 0.8 }
+    flakes: { count: 400, size: 500, maxSize: 64, fallSpeed: 1.2, sway: 1.5, spin: 0.8 }
   },
   tree: {
     height: 22, radius: 9,   // 树体尺寸（底部半径）

@@ -42,7 +42,7 @@ src/
 │  ├─ FairyLights.tsx          彩灯
 │  ├─ TopStar.tsx              树顶五角星，可贴 top 照片
 │  ├─ MessageCard.tsx          便签 / 语音条；"食指朝上"手势触发
-│  ├─ Snowfall.tsx             下雪（雪粒 + 雪花），只在树聚合时出现
+│  ├─ Snowfall.tsx             下雪（雪粒 + 雪花），只在树聚合时出现，围绕镜头循环
 │  └─ useGestureCamera.ts      根据手势角速度旋转相机（惯性、俯仰限位）
 ├─ gesture/
 │  ├─ GestureController.tsx    加载模型、打开摄像头、逐帧识别、调试画面
@@ -83,7 +83,8 @@ scripts/package.ps1            一键打包脚本
 | 照片的数量、大照片比例、亮度 | `src/config.ts` 的 `CONFIG.counts.ornaments`、`CONFIG.photos` |
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
 | 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts` |
-| 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts` |
+| 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts`。雪在跟随镜头的方框内循环，不固定在树周围 |
+| 星空、树周围的银色闪光点 | `src/config.ts` 的 `CONFIG.stars`、`CONFIG.sparkles`。星空球壳的半径需大于 `Experience.tsx` 中 `OrbitControls` 的 `maxDistance`，否则镜头拉远后画面边缘变黑 |
 | 便签和语音条的外观 | `src/lib/messageCanvas.ts` |
 | 便签和语音条的飞入飞出、播放逻辑 | `src/scene/MessageCard.tsx`，展示参数在 `CONFIG.messages` |
 | 支持的文件后缀（照片、便签、语音） | `vite.config.ts` 的 `MEDIA_MANIFESTS` |

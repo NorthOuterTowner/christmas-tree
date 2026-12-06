@@ -10,22 +10,25 @@ import type { SceneState } from '../types';
 
 type LayerConfig = { count: number; size: number; maxSize: number; fallSpeed: number; sway: number; spin: number };
 
-// position 存放初始位置（y 为 0~高度），着色器按时间下落并取模循环
+// position 存放初始位置（方框内均匀分布），着色器按时间下落，并在跟随镜头的方框内取模循环：
+// 雪落到方框底部会回到顶部，镜头移动后落在方框外的雪会出现在另一侧
 const vertexShader = `
 uniform float uTime; uniform float uSize; uniform float uMaxSize;
 uniform float uFall; uniform float uSway; uniform float uSpin;
-uniform float uHeight; uniform float uBottom;
+uniform vec3 uCenter; uniform vec3 uBox; uniform float uEdge;
 attribute vec3 aParams; // x：下落速度倍数，y：相位（0~2π），z：大小倍数
 varying float vAlpha; varying float vAngle;
 void main() {
-  float y = mod(position.y - uTime * uFall * aParams.x, uHeight);
+  vec3 fallen = position - vec3(0.0, uTime * uFall * aParams.x, 0.0);
+  vec3 local = mod(fallen - uCenter + uBox * 0.5, uBox); // 方框内的坐标（0 ~ uBox）
   float swayT = uTime * (0.5 + aParams.x * 0.5) + aParams.y;
-  vec3 p = vec3(position.x + sin(swayT) * uSway, uBottom + y, position.z + cos(swayT * 0.8) * uSway * 0.6);
+  vec3 p = uCenter - uBox * 0.5 + local + vec3(sin(swayT) * uSway, 0.0, cos(swayT * 0.8) * uSway * 0.6);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_PointSize = min(uSize * aParams.z / -mv.z, uMaxSize);
   gl_Position = projectionMatrix * mv;
-  // 圆柱顶部和底部附近淡入淡出，循环回到顶部时不会突然出现
-  vAlpha = smoothstep(0.0, 3.0, y) * smoothstep(0.0, 3.0, uHeight - y);
+  // 方框边缘附近淡入淡出，循环到另一侧时不会突然出现
+  vec3 edge = smoothstep(0.0, uEdge, local) * smoothstep(0.0, uEdge, uBox - local);
+  vAlpha = edge.x * edge.y * edge.z;
   // 旋转方向和速度由相位决定，各不相同
   vAngle = aParams.y + uTime * uSpin * (aParams.y / 3.14159 - 1.0);
 }`;
@@ -52,14 +55,13 @@ void main() {
   gl_FragColor = vec4(vec3(uBrightness), a);
 }`;
 
-const createLayer = (cfg: LayerConfig, map: THREE.Texture | null) => {
-  const { areaRadius, areaHeight, areaCenterY, brightness } = CONFIG.snow;
+// center 为两层雪共用的方框中心，每帧在 useFrame 中更新
+const createLayer = (cfg: LayerConfig, map: THREE.Texture | null, center: THREE.Vector3) => {
+  const { boxSize, boxHeight, edgeFade, brightness } = CONFIG.snow;
   const positions = new Float32Array(cfg.count * 3);
   const params = new Float32Array(cfg.count * 3);
   for (let i = 0; i < cfg.count; i++) {
-    const r = areaRadius * Math.sqrt(Math.random()); // 圆面内均匀
-    const theta = Math.random() * Math.PI * 2;
-    positions[i*3] = r * Math.cos(theta); positions[i*3+1] = Math.random() * areaHeight; positions[i*3+2] = r * Math.sin(theta);
+    positions[i*3] = Math.random() * boxSize; positions[i*3+1] = Math.random() * boxHeight; positions[i*3+2] = Math.random() * boxSize;
     params[i*3] = 0.7 + Math.random() * 0.6; params[i*3+1] = Math.random() * Math.PI * 2; params[i*3+2] = 0.5 + Math.random();
   }
   const geometry = new THREE.BufferGeometry();
@@ -71,7 +73,7 @@ const createLayer = (cfg: LayerConfig, map: THREE.Texture | null) => {
       uTime: { value: 0 }, uOpacity: { value: 0 }, uBrightness: { value: brightness },
       uSize: { value: cfg.size }, uMaxSize: { value: cfg.maxSize },
       uFall: { value: cfg.fallSpeed }, uSway: { value: cfg.sway }, uSpin: { value: cfg.spin },
-      uHeight: { value: areaHeight }, uBottom: { value: areaCenterY - areaHeight / 2 },
+      uCenter: { value: center }, uBox: { value: new THREE.Vector3(boxSize, boxHeight, boxSize) }, uEdge: { value: edgeFade },
       uMap: { value: map },
     },
     vertexShader,
@@ -88,12 +90,14 @@ const createLayer = (cfg: LayerConfig, map: THREE.Texture | null) => {
 
 export const Snowfall = ({ state }: { state: SceneState }) => {
   const opacity = useRef(0);
+  const forward = useMemo(() => new THREE.Vector3(), []);
   const layers = useMemo(() => {
     const texture = createSnowflakeTexture();
+    const center = new THREE.Vector3();
     return {
-      texture,
-      grains: createLayer(CONFIG.snow.grains, null),
-      flakes: createLayer(CONFIG.snow.flakes, texture),
+      texture, center,
+      grains: createLayer(CONFIG.snow.grains, null, center),
+      flakes: createLayer(CONFIG.snow.flakes, texture, center),
     };
   }, []);
 
@@ -105,6 +109,12 @@ export const Snowfall = ({ state }: { state: SceneState }) => {
   useFrame((stateObj, delta) => {
     opacity.current = MathUtils.damp(opacity.current, state === 'FORMED' ? 1 : 0, CONFIG.snow.fadeSpeed, Math.min(delta, 0.1));
     const visible = opacity.current > 0.005; // 完全淡出后不再绘制
+    if (visible) {
+      // 方框中心放在镜头前方，雪始终围绕镜头所在的位置
+      const camera = stateObj.camera;
+      camera.getWorldDirection(forward);
+      layers.center.copy(camera.position).addScaledVector(forward, CONFIG.snow.forwardOffset);
+    }
     for (const p of [layers.grains, layers.flakes]) {
       p.visible = visible;
       if (!visible) continue;
