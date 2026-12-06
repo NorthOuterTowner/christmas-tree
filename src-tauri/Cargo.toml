@@ -1,0 +1,19 @@
+[package]
+name = "christmas-tree"
+version = "1.0.0"
+description = "Grand Luxury Interactive 3D Christmas Tree (desktop)"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+# 发布版本：减小体积
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

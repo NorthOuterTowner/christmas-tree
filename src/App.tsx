@@ -34,10 +34,15 @@ const VOICE_EXTENSIONS = ['.wav'];
 const MAX_DISCOVER = 500; // 探测上限，防止服务器对任意路径都返回 200 时无限探测
 
 // 判断文件是否存在（开发服务器对不存在的文件可能回退返回 index.html，这种情况也算不存在）
+const isRealFile = (r: Response) => r.ok && !(r.headers.get('content-type') ?? '').includes('text/html');
 const fileExists = async (url: string) => {
+  // 优先用 HEAD（不下载内容）；部分环境（如 Tauri 桌面端的自定义协议）不支持 HEAD，则退回 GET
   try {
     const r = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
-    return r.ok && !(r.headers.get('content-type') ?? '').includes('text/html');
+    if (r.status !== 405 && r.status !== 501) return isRealFile(r);
+  } catch { /* 退回 GET */ }
+  try {
+    return isRealFile(await fetch(url, { cache: 'no-cache' }));
   } catch {
     return false;
   }

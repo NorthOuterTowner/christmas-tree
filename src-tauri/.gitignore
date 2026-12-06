@@ -1,0 +1,5 @@
+# Rust 编译产物
+/target/
+
+# Tauri 自动生成的 schema
+/gen/schemas
