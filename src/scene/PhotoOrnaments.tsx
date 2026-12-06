@@ -1,5 +1,5 @@
 // 拍立得照片（双面）：挂在树上 / 散开漂浮；树散开时"捏"手势让一张照片飞到用户面前
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -22,6 +22,29 @@ const setPhotoEmissive = (group: THREE.Object3D, value: number) => {
   }
 };
 
+// 读取图片本身的宽高比；读不到时按正方形处理
+const getAspect = (texture: THREE.Texture) => {
+  const img = texture.image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | null;
+  const w = img?.naturalWidth || img?.width || 1;
+  const h = img?.naturalHeight || img?.height || 1;
+  return w / h;
+};
+
+// 按照片比例生成卡片：照片区域与照片同比例（不拉伸、不裁切），相纸边框包住照片区域
+// 卡片以原点为中心，照片区域偏上，下方留出拍立得较宽的白边
+const createCardGeometry = (aspect: number) => {
+  const { photoArea, maxSide, margin, bottomMargin } = CONFIG.photos.card;
+  let w = Math.sqrt(photoArea * aspect);
+  let h = Math.sqrt(photoArea / aspect);
+  const shrink = Math.min(1, maxSide / Math.max(w, h));
+  w *= shrink; h *= shrink;
+  return {
+    photo: new THREE.PlaneGeometry(w, h),
+    border: new THREE.PlaneGeometry(w + margin * 2, h + margin + bottomMargin),
+    photoY: (bottomMargin - margin) / 2,
+  };
+};
+
 export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
   const count = CONFIG.counts.ornaments;
   const groupRef = useRef<THREE.Group>(null);
@@ -37,8 +60,9 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
     parentQuat: new THREE.Quaternion(),
   }), []);
 
-  const borderGeometry = useMemo(() => new THREE.PlaneGeometry(1.2, 1.5), []);
-  const photoGeometry = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+  // 每张照片一套卡片几何体，同一张照片的多个拍立得共用
+  const cards = useMemo(() => textures.map(t => createCardGeometry(getAspect(t))), [textures]);
+  useEffect(() => () => cards.forEach(c => { c.photo.dispose(); c.border.dispose(); }), [cards]);
 
   const data = useMemo(() => {
     return new Array(count).fill(0).map((_, i) => {
@@ -149,22 +173,27 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
     });
   });
 
-  // 一面拍立得：照片 + 下方加宽的相纸边框
-  const renderFace = (texture: THREE.Texture, borderColor: string) => (
-    <>
-      <mesh geometry={photoGeometry}>
-        <meshStandardMaterial
-          map={texture}
-          roughness={0.5} metalness={0}
-          emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={CONFIG.photos.emissive}
-          side={THREE.FrontSide}
-        />
-      </mesh>
-      <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]}>
-        <meshStandardMaterial color={borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
-      </mesh>
-    </>
-  );
+  // 一面拍立得：与照片同比例的照片区域 + 包住它的相纸边框
+  // 照片网格必须是第一个子节点，setPhotoEmissive 依赖这个顺序
+  const renderFace = (textureIndex: number, borderColor: string) => {
+    const texture = textures[textureIndex];
+    const card = cards[textureIndex];
+    return (
+      <>
+        <mesh geometry={card.photo} position={[0, card.photoY, 0]}>
+          <meshStandardMaterial
+            map={texture}
+            roughness={0.5} metalness={0}
+            emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={CONFIG.photos.emissive}
+            side={THREE.FrontSide}
+          />
+        </mesh>
+        <mesh geometry={card.border} position={[0, 0, -0.01]}>
+          <meshStandardMaterial color={borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
+        </mesh>
+      </>
+    );
+  };
 
   return (
     <group ref={groupRef}>
@@ -172,11 +201,11 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
         <group key={i} scale={[obj.scale, obj.scale, obj.scale]} rotation={state === 'CHAOS' ? obj.chaosRotation : [0, 0, 0]}>
           {/* 正面 */}
           <group position={[0, 0, 0.015]}>
-            {renderFace(textures[obj.textureIndex], obj.borderColor)}
+            {renderFace(obj.textureIndex, obj.borderColor)}
           </group>
           {/* 背面 */}
           <group position={[0, 0, -0.015]} rotation={[0, Math.PI, 0]}>
-            {renderFace(textures[obj.textureIndex], obj.borderColor)}
+            {renderFace(obj.textureIndex, obj.borderColor)}
           </group>
         </group>
       ))}

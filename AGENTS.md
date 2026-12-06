@@ -81,6 +81,7 @@ scripts/package.ps1            一键打包脚本
 | 装饰的造型（丝带、挂扣、弯钩、条纹） | `src/lib/ornamentGeometry.ts` |
 | 装饰的材质、挂放姿态、翻滚 | `src/scene/ChristmasElements.tsx`，挂放速度在 `CONFIG.decorations` |
 | 照片的数量、大照片比例、亮度 | `src/config.ts` 的 `CONFIG.counts.ornaments`、`CONFIG.photos` |
+| 拍立得卡片的尺寸、留白（照片区域按照片宽高比生成） | `src/config.ts` 的 `CONFIG.photos.card`；生成逻辑为 `src/scene/PhotoOrnaments.tsx` 的 `createCardGeometry` |
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
 | 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts` |
 | 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts`。雪在跟随镜头的方框内循环，不固定在树周围 |
