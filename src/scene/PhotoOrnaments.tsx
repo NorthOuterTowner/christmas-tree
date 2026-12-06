@@ -45,8 +45,8 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
       const chaosPos = randomInCube(70);
       const targetPos = getTreeSurfacePosition(1, 0.5);
 
-      const isBig = Math.random() < 0.2;
-      const baseScale = isBig ? 2.2 : 0.8 + Math.random() * 0.6;
+      const isBig = Math.random() < CONFIG.photos.bigRatio;
+      const baseScale = isBig ? CONFIG.photos.bigScale : 0.8 + Math.random() * 0.6;
       const weight = 0.8 + Math.random() * 1.2;
       const borderColor = pick(CONFIG.colors.borders);
 
@@ -63,7 +63,7 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
         borderColor,
         currentPos: chaosPos.clone(),
         currentScale: baseScale,
-        currentEmissive: 1.0,
+        currentEmissive: CONFIG.photos.emissive,
         returning: false,
         chaosRotation,
         rotationSpeed,
@@ -108,7 +108,7 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
 
       // 缩放与自发光：被选中的照片放大并降低亮度，其余恢复原状
       const targetScale = isFocused ? focusCfg.scale : objData.scale;
-      const targetEmissive = isFocused ? focusCfg.emissive : 1.0;
+      const targetEmissive = isFocused ? focusCfg.emissive : CONFIG.photos.emissive;
       objData.currentScale = MathUtils.damp(objData.currentScale, targetScale, focusCfg.speed, dt);
       group.scale.setScalar(objData.currentScale);
       if (Math.abs(objData.currentEmissive - targetEmissive) > 1e-3) {
@@ -156,7 +156,7 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
         <meshStandardMaterial
           map={texture}
           roughness={0.5} metalness={0}
-          emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={1.0}
+          emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={CONFIG.photos.emissive}
           side={THREE.FrontSide}
         />
       </mesh>

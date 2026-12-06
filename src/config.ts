@@ -48,11 +48,21 @@ export const CONFIG = {
   },
   counts: {
     foliage: 15000,
-    ornaments: 300,   // 拍立得照片数量
+    ornaments: 100,   // 拍立得照片数量（100 张约覆盖树表面的一半，过多会遮住树叶和装饰）
     elements: 200,    // 圣诞元素数量
     lights: 400       // 彩灯数量
   },
   tree: { height: 22, radius: 9 }, // 树体尺寸
+  photos: {
+    // 挂在树上的拍立得照片
+    bigRatio: 0.1,           // 大尺寸照片的比例
+    bigScale: 2.2,           // 大尺寸照片的缩放（其余照片在 0.8~1.4 之间随机）
+    emissive: 0.6            // 自发光强度，过高会盖过树叶和装饰
+  },
+  decorations: {
+    // 礼物盒 / 彩球 / 糖果棒
+    settleSpeed: 3           // 聚合后从翻滚转为挂放姿态的速度
+  },
 
   gesture: {
     // "拨动"物理参数：手掌的瞬时速度越快，给树的角加速度越大；松手后靠惯性继续转动并逐渐减速

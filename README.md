@@ -60,7 +60,7 @@ npm run dev
   colors: { ... }, // 修改树、灯光、边框的颜色
   counts: {
     foliage: 15000,   // 修改树叶粒子数量 (配置低可能会卡)
-    ornaments: 300,   // 修改悬挂的照片/拍立得数量
+    ornaments: 100,   // 修改悬挂的照片/拍立得数量
     lights: 400       // 修改彩灯数量
   },
   tree: { height: 22, radius: 9 }, // 修改树的大小
