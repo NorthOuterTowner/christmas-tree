@@ -10,6 +10,7 @@ import path from 'node:path'
 //   开发模式（npm run dev / tauri dev）：每次请求清单时实时读取文件夹，增删文件后刷新页面即可
 //   构建模式（vite build / 打包）：构建时读取文件夹，把清单写进 dist/，随安装包一起打包
 const MEDIA_MANIFESTS: { dir: string; extensions: string[] }[] = [
+  { dir: 'photos', extensions: ['.jpg', '.jpeg', '.png', '.webp'] }, // top.* 为树顶照片，其余为树身照片
   { dir: 'notes', extensions: ['.txt'] },
   { dir: 'voices', extensions: ['.wav', '.mp3'] },
 ]

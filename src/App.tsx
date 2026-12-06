@@ -8,8 +8,7 @@ import {
   shaderMaterial,
   Float,
   Stars,
-  Sparkles,
-  useTexture
+  Sparkles
 } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
@@ -17,11 +16,14 @@ import { MathUtils } from 'three';
 import * as random from 'maath/random';
 import { GestureRecognizer, FilesetResolver, DrawingUtils } from "@mediapipe/tasks-vision";
 
-// --- 动态生成照片列表 (top.jpg + 1.jpg 到 31.jpg) ---
-const TOTAL_NUMBERED_PHOTOS = 31;
-// top.jpg 单独用于树顶五角星，树身只使用编号照片
-const topPhotoPath = '/photos/top.jpg';
-const bodyPhotoPaths = Array.from({ length: TOTAL_NUMBERED_PHOTOS }, (_, i) => `/photos/${i + 1}.jpg`);
+// --- 照片 (public/photos/) ---
+// 无需填写数量：vite.config.ts 中的 media-manifest 插件会统计文件夹里的图片（.jpg/.jpeg/.png/.webp），
+// 生成 photos/index.json，页面启动时按清单加载。
+//   top.*      → 树顶五角星上的照片；没有这张时只显示金色五角星
+//   其余图片   → 树身拍立得照片；一张都没有时不显示拍立得
+// 某张图片损坏或加载失败时跳过它，不影响其他内容。
+const PHOTO_DIR = '/photos';
+const TOP_PHOTO_NAME = 'top';
 
 // --- 文字便签 / 语音列表 (Pointing_Up 时随机展示其中一条) ---
 // 文字放在 public/notes/ 下，后缀 .txt（UTF-8 编码）
@@ -81,10 +83,7 @@ const CONFIG = {
     lights: 400       // 彩灯数量
   },
   tree: { height: 22, radius: 9 }, // 树体尺寸
-  photos: {
-    top: topPhotoPath,   // 树顶五角星上的照片
-    body: bodyPhotoPaths // 树身拍立得照片
-  },
+
   gesture: {
     // "拨动"物理参数：手掌的瞬时速度越快，给树的角加速度越大；松手后靠惯性继续转动并逐渐减速
     // 速度单位：手掌速度为 画面宽(高)/秒，角速度为 弧度/秒
@@ -165,6 +164,60 @@ const loadNoteText = async (url: string) => {
   return text.trim();
 };
 
+// --- 照片加载：按清单加载，缺失或损坏的图片直接跳过，不会让场景报错 ---
+type LoadedPhotos = { top: THREE.Texture | null; body: THREE.Texture[] };
+
+const loadPhotoTexture = (loader: THREE.TextureLoader, url: string) =>
+  loader.loadAsync(url).then(tex => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  });
+
+const usePhotos = (): LoadedPhotos => {
+  const [photos, setPhotos] = useState<LoadedPhotos>({ top: null, body: [] });
+
+  useEffect(() => {
+    let cancelled = false;
+    let loaded: THREE.Texture[] = [];
+    const loader = new THREE.TextureLoader();
+
+    (async () => {
+      const urls = await loadManifest(PHOTO_DIR);
+      // 文件名（去掉扩展名）为 top 的是树顶照片，其余都是树身照片
+      const isTop = (url: string) => {
+        const name = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+        return name.replace(/\.[^.]+$/, '').toLowerCase() === TOP_PHOTO_NAME;
+      };
+      const topUrl = urls.find(isTop) ?? null;
+      const bodyUrls = urls.filter(u => !isTop(u));
+
+      const [topResult, ...bodyResults] = await Promise.allSettled([
+        topUrl ? loadPhotoTexture(loader, topUrl) : Promise.resolve(null),
+        ...bodyUrls.map(u => loadPhotoTexture(loader, u)),
+      ]);
+
+      const top = topResult.status === 'fulfilled' ? topResult.value : null;
+      if (topResult.status === 'rejected') console.warn(`[photos] 加载失败，已跳过：${decodeURIComponent(topUrl ?? '')}`);
+      const body: THREE.Texture[] = [];
+      bodyResults.forEach((r, i) => {
+        if (r.status === 'fulfilled' && r.value) body.push(r.value);
+        else console.warn(`[photos] 加载失败，已跳过：${decodeURIComponent(bodyUrls[i])}`);
+      });
+
+      loaded = top ? [top, ...body] : body;
+      if (cancelled) { loaded.forEach(t => t.dispose()); return; }
+      setPhotos({ top, body });
+    })();
+
+    return () => {
+      cancelled = true;
+      loaded.forEach(t => t.dispose());
+    };
+  }, []);
+
+  return photos;
+};
+
 // --- Shader Material (Foliage) ---
 const FoliageMaterial = shaderMaterial(
   { uTime: 0, uColor: new THREE.Color(CONFIG.colors.emerald), uProgress: 0 },
@@ -235,8 +288,8 @@ const Foliage = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
 };
 
 // --- Component: Photo Ornaments (Double-Sided Polaroid) ---
-const PhotoOrnaments = ({ state, handMotion }: { state: 'CHAOS' | 'FORMED', handMotion: MutableRefObject<HandMotion> }) => {
-  const textures = useTexture(CONFIG.photos.body);
+// textures 至少有一张；没有照片时由上层直接不渲染本组件
+const PhotoOrnaments = ({ state, handMotion, textures }: { state: 'CHAOS' | 'FORMED', handMotion: MutableRefObject<HandMotion>, textures: THREE.Texture[] }) => {
   const count = CONFIG.counts.ornaments;
   const groupRef = useRef<THREE.Group>(null);
 
@@ -511,12 +564,11 @@ const FairyLights = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   );
 };
 
-// --- Component: Top Star (Gold 3D Star with top.jpg on both faces) ---
+// --- Component: Top Star (Gold 3D Star, with top photo on both faces when available) ---
 const STAR_DEPTH = 0.4;
 const STAR_BEVEL = 0.1;
-const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
+const TopStar = ({ state, photo }: { state: 'CHAOS' | 'FORMED', photo: THREE.Texture | null }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const topTexture = useTexture(CONFIG.photos.top);
 
   const starShape = useMemo(() => {
     const shape = new THREE.Shape();
@@ -555,15 +607,17 @@ const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
     return geo;
   }, [starShape]);
 
-  const photoMaterial = useMemo(() => new THREE.MeshStandardMaterial({
-    map: topTexture,
+  // 没有 top 照片时不创建照片材质，只显示金色五角星
+  const photoMaterial = useMemo(() => photo ? new THREE.MeshStandardMaterial({
+    map: photo,
     emissive: CONFIG.colors.white,
-    emissiveMap: topTexture,
+    emissiveMap: photo,
     emissiveIntensity: 1.0,
     roughness: 0.5,
     metalness: 0,
     side: THREE.FrontSide,
-  }), [topTexture]);
+  }) : null, [photo]);
+  useEffect(() => () => photoMaterial?.dispose(), [photoMaterial]);
 
   // 照片面略微浮出金色星体表面，避免 Z-fighting
   const photoOffset = STAR_DEPTH / 2 + STAR_BEVEL + 0.01;
@@ -589,10 +643,14 @@ const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
     <group ref={groupRef} position={[0, CONFIG.tree.height / 2 + 1.8, 0]}>
       <Float speed={2} rotationIntensity={0.2} floatIntensity={0.2}>
         <mesh geometry={starGeometry} material={goldMaterial} />
-        {/* 正面照片 */}
-        <mesh geometry={photoGeometry} material={photoMaterial} position={[0, 0, photoOffset]} />
-        {/* 背面照片（绕 Y 轴翻转，保证从背面看也是正向） */}
-        <mesh geometry={photoGeometry} material={photoMaterial} position={[0, 0, -photoOffset]} rotation={[0, Math.PI, 0]} />
+        {photoMaterial && (
+          <>
+            {/* 正面照片 */}
+            <mesh geometry={photoGeometry} material={photoMaterial} position={[0, 0, photoOffset]} />
+            {/* 背面照片（绕 Y 轴翻转，保证从背面看也是正向） */}
+            <mesh geometry={photoGeometry} material={photoMaterial} position={[0, 0, -photoOffset]} rotation={[0, Math.PI, 0]} />
+          </>
+        )}
       </Float>
     </group>
   );
@@ -943,6 +1001,7 @@ const MAX_POLAR_ANGLE = Math.PI / 1.7; // 视角最低（仰视）
 const Experience = ({ sceneState, handMotion, handActive }: { sceneState: 'CHAOS' | 'FORMED', handMotion: MutableRefObject<HandMotion>, handActive: boolean }) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
+  const photos = usePhotos(); // 照片缺失时为空，不影响其余场景
   const spherical = useMemo(() => new THREE.Spherical(), []);
   const offset = useMemo(() => new THREE.Vector3(), []);
 
@@ -998,10 +1057,10 @@ const Experience = ({ sceneState, handMotion, handActive }: { sceneState: 'CHAOS
       <group position={[0, -6, 0]}>
         <Foliage state={sceneState} />
         <Suspense fallback={null}>
-           <PhotoOrnaments state={sceneState} handMotion={handMotion} />
+           {photos.body.length > 0 && <PhotoOrnaments state={sceneState} handMotion={handMotion} textures={photos.body} />}
            <ChristmasElements state={sceneState} />
            <FairyLights state={sceneState} />
-           <TopStar state={sceneState} />
+           <TopStar state={sceneState} photo={photos.top} />
         </Suspense>
         <Sparkles count={600} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
       </group>
