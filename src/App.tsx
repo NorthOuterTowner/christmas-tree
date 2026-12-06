@@ -24,48 +24,37 @@ const topPhotoPath = '/photos/top.jpg';
 const bodyPhotoPaths = Array.from({ length: TOTAL_NUMBERED_PHOTOS }, (_, i) => `/photos/${i + 1}.jpg`);
 
 // --- 文字便签 / 语音列表 (Pointing_Up 时随机展示其中一条) ---
-// 文字放在 public/notes/ 下，命名 1.txt, 2.txt ...（UTF-8 编码）
-// 语音放在 public/voices/ 下，命名 1.wav, 2.wav ...
-// 无需填写数量：页面启动时从 1 开始按编号依次探测，遇到第一个缺失的编号即停止
+// 文字放在 public/notes/ 下，后缀 .txt（UTF-8 编码）
+// 语音放在 public/voices/ 下，后缀 .wav 或 .mp3
+// 文件名随意，无需编号、无需填写数量：
+// vite.config.ts 中的 media-manifest 插件会统计文件夹里后缀正确的文件，生成 <文件夹>/index.json，
+// 页面启动时读取这份清单；伸出食指时再从清单里随机挑一个文件加载。
+// 要支持的后缀在 vite.config.ts 的 MEDIA_MANIFESTS 中修改。
 const NOTE_DIR = '/notes';
-const NOTE_EXTENSIONS = ['.txt'];
 const VOICE_DIR = '/voices';
-const VOICE_EXTENSIONS = ['.wav'];
-const MAX_DISCOVER = 500; // 探测上限，防止服务器对任意路径都返回 200 时无限探测
 
-// 判断文件是否存在（开发服务器对不存在的文件可能回退返回 index.html，这种情况也算不存在）
-const isRealFile = (r: Response) => r.ok && !(r.headers.get('content-type') ?? '').includes('text/html');
-const fileExists = async (url: string) => {
-  // 优先用 HEAD（不下载内容）；部分环境（如 Tauri 桌面端的自定义协议）不支持 HEAD，则退回 GET
-  try {
-    const r = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
-    if (r.status !== 405 && r.status !== 501) return isRealFile(r);
-  } catch { /* 退回 GET */ }
-  try {
-    return isRealFile(await fetch(url, { cache: 'no-cache' }));
-  } catch {
-    return false;
-  }
+// 开发服务器和 Tauri 桌面端对不存在的路径都会"回退"返回 index.html（状态码仍是 200），
+// Tauri 还会按请求路径的扩展名设置 Content-Type，所以加载时再检查一次内容是不是 HTML。
+const isHtmlContentType = (r: Response) => (r.headers.get('content-type') ?? '').includes('text/html');
+const looksLikeHtml = (head: string) => {
+  const s = head.replace(/^\uFEFF/, '').trimStart().slice(0, 64).toLowerCase();
+  return s.startsWith('<!doctype html') || s.startsWith('<html');
 };
+const looksLikeHtmlBytes = (bytes: Uint8Array) => looksLikeHtml(new TextDecoder().decode(bytes.subarray(0, 256)));
 
-// 按编号探测文件夹里的文件：每批并行检查若干个编号，某个编号所有扩展名都不存在时停止
-const discoverFiles = async (dir: string, extensions: string[], batchSize = 8) => {
-  const found: string[] = [];
-  for (let start = 1; start <= MAX_DISCOVER; start += batchSize) {
-    const indices = Array.from({ length: batchSize }, (_, i) => start + i);
-    const batch = await Promise.all(indices.map(async n => {
-      for (const ext of extensions) {
-        const url = `${dir}/${n}${ext}`;
-        if (await fileExists(url)) return url;
-      }
-      return null;
-    }));
-    for (const url of batch) {
-      if (!url) return found; // 编号中断即结束
-      found.push(url);
-    }
+// 读取文件夹清单，返回可直接请求的文件地址；清单缺失或格式不对时返回空列表
+const loadManifest = async (dir: string): Promise<string[]> => {
+  try {
+    const r = await fetch(`${dir}/index.json`, { cache: 'no-cache' });
+    if (!r.ok) return [];
+    const list: unknown = JSON.parse(await r.text()); // 回退的 index.html 会在这里解析失败
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((name): name is string => typeof name === 'string' && name.length > 0)
+      .map(name => `${dir}/${encodeURIComponent(name)}`); // 支持中文、空格等文件名
+  } catch {
+    return [];
   }
-  return found;
 };
 
 // --- 视觉配置 ---
@@ -157,8 +146,11 @@ const loadAudioBuffer = (url: string) => {
   let p = audioBufferCache.get(url);
   if (!p) {
     p = fetch(url)
-      .then(r => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.arrayBuffer(); })
-      .then(buf => getAudioContext().decodeAudioData(buf));
+      .then(r => { if (!r.ok || isHtmlContentType(r)) throw new Error(`${url} ${r.status}`); return r.arrayBuffer(); })
+      .then(buf => {
+        if (looksLikeHtmlBytes(new Uint8Array(buf))) throw new Error(`${url} not found`); // 回退的 index.html
+        return getAudioContext().decodeAudioData(buf);
+      });
     p.catch(() => audioBufferCache.delete(url)); // 失败不缓存，下次重试
     audioBufferCache.set(url, p);
   }
@@ -166,9 +158,11 @@ const loadAudioBuffer = (url: string) => {
 };
 const loadNoteText = async (url: string) => {
   const r = await fetch(url);
-  // 开发服务器对不存在的文件可能回退返回 index.html，这里一并视为找不到
-  if (!r.ok || (r.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`${url} not found`);
-  return (await r.text()).trim();
+  // 不存在的文件会回退返回 index.html，这里一并视为找不到
+  if (!r.ok || isHtmlContentType(r)) throw new Error(`${url} not found`);
+  const text = await r.text();
+  if (looksLikeHtml(text)) throw new Error(`${url} not found`);
+  return text.trim();
 };
 
 // --- Shader Material (Foliage) ---
@@ -763,13 +757,13 @@ const MessageCard = ({ handMotion }: { handMotion: MutableRefObject<HandMotion> 
   const voiceMeshRef = useRef<THREE.Mesh>(null);
   const cfg = CONFIG.messages;
 
-  // 便签 / 语音列表：页面启动时自动探测文件夹得到（用 ref 保存，供渲染循环读取最新值）
+  // 便签 / 语音列表：页面启动时读取文件夹清单得到（用 ref 保存，供渲染循环读取最新值）
   const poolRef = useRef<MessageItem[]>([]);
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      discoverFiles(NOTE_DIR, NOTE_EXTENSIONS),
-      discoverFiles(VOICE_DIR, VOICE_EXTENSIONS),
+      loadManifest(NOTE_DIR),
+      loadManifest(VOICE_DIR),
     ]).then(([notes, voices]) => {
       if (cancelled) return;
       poolRef.current = [
@@ -839,7 +833,7 @@ const MessageCard = ({ handMotion }: { handMotion: MutableRefObject<HandMotion> 
       drawNote(canvases.note, '…'); canvases.noteTex.needsUpdate = true;
       loadNoteText(item.url)
         .then(text => text || '（空白便签）')
-        .catch(() => `没有找到 ${item.url}`)
+        .catch(() => `没有找到 ${decodeURIComponent(item.url)}`)
         .then(text => {
           if (token !== st.current.token) return;
           drawNote(canvases.note, text); canvases.noteTex.needsUpdate = true;

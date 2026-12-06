@@ -1,8 +1,69 @@
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { readdir, rm, rmdir } from 'node:fs/promises'
+import { readdir, rm, rmdir, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+
+// --- 便签 / 语音清单 ---
+// 统计 public/ 下指定文件夹里"后缀正确"的文件，生成 <文件夹>/index.json（文件名数组）。
+// 页面启动时只读取这份清单，不再按编号逐个探测；伸出食指时再按清单加载具体文件。
+//   开发模式（npm run dev / tauri dev）：每次请求清单时实时读取文件夹，增删文件后刷新页面即可
+//   构建模式（vite build / 打包）：构建时读取文件夹，把清单写进 dist/，随安装包一起打包
+const MEDIA_MANIFESTS: { dir: string; extensions: string[] }[] = [
+  { dir: 'notes', extensions: ['.txt'] },
+  { dir: 'voices', extensions: ['.wav', '.mp3'] },
+]
+const MANIFEST_NAME = 'index.json'
+
+function mediaManifest(rules: typeof MEDIA_MANIFESTS): Plugin {
+  let publicDir = ''
+  let outDir = ''
+  let isBuild = false
+
+  // 读取文件夹，返回后缀正确的文件名（自然排序：1, 2, 10 而不是 1, 10, 2）
+  const listFiles = async (dir: string, extensions: string[]) => {
+    let entries
+    try {
+      entries = await readdir(path.join(publicDir, dir), { withFileTypes: true })
+    } catch {
+      return [] // 文件夹不存在
+    }
+    return entries
+      .filter(e => e.isFile() && !e.name.startsWith('.') && extensions.includes(path.extname(e.name).toLowerCase()))
+      .map(e => e.name)
+      .sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))
+  }
+
+  return {
+    name: 'media-manifest',
+    configResolved(config) {
+      publicDir = config.publicDir
+      outDir = path.resolve(config.root, config.build.outDir)
+      isBuild = config.command === 'build'
+    },
+    configureServer(server) {
+      // 放在 Vite 内置中间件之前，避免请求被 public/ 静态服务或 SPA 回退处理
+      server.middlewares.use(async (req, res, next) => {
+        const url = (req.url ?? '').split('?')[0]
+        const rule = rules.find(r => url === `/${r.dir}/${MANIFEST_NAME}`)
+        if (!rule) return next()
+        const files = await listFiles(rule.dir, rule.extensions)
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(JSON.stringify(files))
+      })
+    },
+    async closeBundle() {
+      if (!isBuild) return // 开发服务器关闭时也会触发 closeBundle，此时不写 dist/
+      for (const { dir, extensions } of rules) {
+        const files = await listFiles(dir, extensions)
+        await mkdir(path.join(outDir, dir), { recursive: true })
+        await writeFile(path.join(outDir, dir, MANIFEST_NAME), JSON.stringify(files), 'utf-8')
+        console.log(`[media-manifest] ${dir}/: ${files.length} 个文件`)
+      }
+    },
+  }
+}
 
 // public/ 下的内容会原样复制进 dist/，并被 Tauri 打进安装包。
 // 这里列出"代码没有用到"的目录：构建后只保留 keep 中的文件，其余删除，以减小安装包体积。
@@ -41,7 +102,7 @@ function prunePublicAssets(rules: typeof PRUNE_PUBLIC_DIRS): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), prunePublicAssets(PRUNE_PUBLIC_DIRS)],
+  plugins: [react(), prunePublicAssets(PRUNE_PUBLIC_DIRS), mediaManifest(MEDIA_MANIFESTS)],
   // Tauri 开发模式需要固定端口（与 src-tauri/tauri.conf.json 中的 devUrl 一致）
   clearScreen: false,
   server: {
