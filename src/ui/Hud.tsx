@@ -2,8 +2,8 @@
 
 export const DebugButton = ({ active, onToggle }: { active: boolean; onToggle: () => void }) => (
   <div style={{ position: 'absolute', bottom: '30px', right: '40px', zIndex: 10, display: 'flex', gap: '10px' }}>
-    <button onClick={onToggle} style={{ padding: '12px 15px', backgroundColor: active ? '#FFD700' : 'rgba(0,0,0,0.5)', border: '1px solid #FFD700', color: active ? '#000' : '#FFD700', fontFamily: 'sans-serif', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', backdropFilter: 'blur(4px)' }}>
-      {active ? 'HIDE DEBUG' : '🛠 DEBUG'}
+    <button onClick={onToggle} style={{ padding: '12px 15px', backgroundColor: active ? '#00a6ff' : 'rgba(0,0,0,0.5)', border: '1px solid #FFD700', color: active ? '#000' : '#00a6ff', fontFamily: 'sans-serif', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', backdropFilter: 'blur(4px)' }}>
+      {active ? 'Hide Camera' : '🛠 Show Camera'}
     </button>
   </div>
 );
