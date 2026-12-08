@@ -1,169 +1,50 @@
-/* 西幻风格羊皮卷信。时间和尺寸由 ScrollLetter.tsx 通过 CSS 变量传入（数值在 config.ts 的 CONFIG.letter） */
+/* 西幻风格羊皮卷信。羊皮纸和卷边由 ScrollLetter.tsx 中的 SVG 绘制，这里只负责排版和动画。
+   时间和尺寸通过 CSS 变量传入（数值在 config.ts 的 CONFIG.letter，位置在 lib/parchment.ts 的 getScrollLayout） */
 
 .scroll-letter {
-  /* 羊皮纸的几种颜色 */
-  --parchment: #e9d3a0;
-  --parchment-dark: #c9a66b;
-  --parchment-burnt: rgba(92, 52, 16, 0.75);
-  --ink: #3b2412;
-
   position: absolute;
-  /* 上卷边位置固定，信纸向下展开；展开后整体大致垂直居中 */
-  top: max(40px, calc(50% - var(--letter-height) / 2 - 20px));
+  /* 上端卷边位置固定，信纸向下展开；展开后整体大致垂直居中 */
+  top: max(24px, calc(50% - var(--stage-height) / 2));
   left: 40px;
   z-index: 20;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  width: var(--stage-width);
+  height: var(--stage-height);
+  color: #3b2412;
   /* 稍微歪一点，像随手放在那里 */
-  transform: rotate(-1.2deg);
-  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.65));
+  transform: rotate(-1deg);
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.6));
   animation: scroll-letter-appear 400ms ease-out both;
   animation-delay: calc(var(--letter-delay) - 400ms);
 }
 
-/* ================= 卷边 / 纸卷 ================= */
-.scroll-letter__curl {
-  /* --curl-d：卷边粗细；下纸卷还有 --curl-d-full：完全卷起时的粗细 */
-  --curl-d: 20px;
-
-  position: relative;
-  z-index: 2;
-  width: calc(var(--letter-width) + 10px);
-  height: var(--curl-d);
-  border-radius: 10px / 50%;
-  background-color: var(--parchment);
-  background-image:
-    /* 圆柱明暗：上方受光，下方背光 */
-    linear-gradient(
-      to bottom,
-      rgba(90, 55, 20, 0.55) 0%,
-      rgba(255, 248, 225, 0.55) 26%,
-      rgba(255, 248, 225, 0) 48%,
-      rgba(110, 70, 28, 0.25) 72%,
-      rgba(70, 40, 12, 0.7) 100%
-    ),
-    /* 两端颜色更深、更旧 */
-    linear-gradient(
-      to right,
-      rgba(110, 70, 28, 0.45) 0%,
-      rgba(110, 70, 28, 0) 8%,
-      rgba(110, 70, 28, 0) 92%,
-      rgba(110, 70, 28, 0.45) 100%
-    ),
-    /* 斑驳 */
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='120'><filter id='m'><feTurbulence type='fractalNoise' baseFrequency='0.02 0.08' numOctaves='3' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.28  0 0 0 0 0.1  0 0 0 0.55 -0.12'/></filter><rect width='100%' height='100%' filter='url(%23m)'/></svg>"),
-    /* 纸张纤维 */
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.4  0 0 0 0 0.26  0 0 0 0 0.1  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  background-position: 0 0, 0 0, 0 0, 0 0;
-  box-shadow: 0 3px 4px rgba(40, 20, 5, 0.45);
-}
-
-/* 纸边从卷里翻出来的那条线 */
-.scroll-letter__curl::before {
-  content: '';
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  height: 1px;
-  background: linear-gradient(
-    to right,
-    transparent,
-    rgba(92, 56, 18, 0.7) 8%,
-    rgba(92, 56, 18, 0.45) 50%,
-    rgba(92, 56, 18, 0.7) 92%,
-    transparent
-  );
-  box-shadow: 0 1px 0 rgba(255, 246, 215, 0.4);
-}
-.scroll-letter__curl--top::before { top: 68%; }
-.scroll-letter__curl--bottom::before { top: 30%; }
-
-.scroll-letter__curl--bottom {
-  /* 下纸卷卷着大部分信纸：收起时粗，展开后变细 */
-  --curl-d: 24px;
-  --curl-d-full: 36px;
-  height: var(--curl-d-full);
-  width: calc(var(--letter-width) + 14px);
-}
-
-/* 两端的螺旋截面 */
-.scroll-letter__curl-end {
-  position: absolute;
-  top: 0;
-  width: 14px;
-  height: 100%;
-}
-.scroll-letter__curl-end--left { left: -6px; }
-.scroll-letter__curl-end--right {
-  right: -6px;
-  transform: scaleX(-1);
-}
-
 /* ================= 信纸 ================= */
-.scroll-letter__paper {
-  position: relative;
-  z-index: 1;
-  width: var(--letter-width);
-  /* 上下各有一部分藏在卷边后面 */
-  margin: -4px 0 -6px;
-  overflow: hidden;
-  max-height: 0;
-  /* 左右两侧的毛边：按 140px 一段竖向重复 */
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M1.6 0 L98.4 0 L99.5 7 L97.6 13 L99.2 21 L98.1 28 L99.8 36 L97.4 44 L99.1 51 L98.3 59 L99.7 66 L97.8 74 L99.3 82 L98 89 L99.6 95 L98.4 100 L1.6 100 L0.4 94 L2.2 87 L0.7 80 L1.9 72 L0.2 64 L2.4 56 L0.9 49 L1.7 41 L0.3 34 L2.1 26 L0.6 18 L2 11 L0.5 5 Z'/></svg>");
-  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M1.6 0 L98.4 0 L99.5 7 L97.6 13 L99.2 21 L98.1 28 L99.8 36 L97.4 44 L99.1 51 L98.3 59 L99.7 66 L97.8 74 L99.3 82 L98 89 L99.6 95 L98.4 100 L1.6 100 L0.4 94 L2.2 87 L0.7 80 L1.9 72 L0.2 64 L2.4 56 L0.9 49 L1.7 41 L0.3 34 L2.1 26 L0.6 18 L2 11 L0.5 5 Z'/></svg>");
-  -webkit-mask-size: 100% 140px;
-  mask-size: 100% 140px;
-  -webkit-mask-repeat: repeat-y;
-  mask-repeat: repeat-y;
-}
-
-/* 卷边投在信纸上的阴影 */
-.scroll-letter__paper::before,
-.scroll-letter__paper::after {
-  content: '';
+.scroll-letter__sheet-wrap {
   position: absolute;
   z-index: 1;
+  top: var(--sheet-top);
   left: 0;
-  right: 0;
-  height: 18px;
-  pointer-events: none;
-}
-.scroll-letter__paper::before {
-  top: 0;
-  background: linear-gradient(to bottom, rgba(60, 34, 8, 0.45), rgba(60, 34, 8, 0));
-}
-.scroll-letter__paper::after {
-  bottom: 0;
-  background: linear-gradient(to top, rgba(60, 34, 8, 0.5), rgba(60, 34, 8, 0));
+  width: var(--stage-width);
+  /* 未展开时完全隐藏，展开时从上往下露出 */
+  clip-path: inset(0 0 100% 0);
 }
 
-/* 纸面放在内容上：内容高度固定，展开过程中污渍不会跟着滑动 */
+.scroll-letter__sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  /* 单独成层：滤镜只栅格化一次，展开动画时不重新计算 */
+  will-change: transform;
+}
+
 .scroll-letter__content {
+  position: relative;
   box-sizing: border-box;
   max-height: var(--letter-max-height);
+  margin: 0 var(--letter-margin);
   overflow-y: auto;
-  padding: 30px 32px 24px;
-  background-color: var(--parchment);
-  background-image:
-    /* 中间偏亮 */
-    radial-gradient(ellipse at 50% 45%, rgba(255, 246, 215, 0.6) 0%, rgba(255, 246, 215, 0) 65%),
-    /* 咖啡渍：一大一小两个圈 */
-    radial-gradient(circle at 82% 22%, transparent 0 26px, rgba(120, 72, 25, 0.22) 27px, rgba(120, 72, 25, 0.08) 29px, transparent 31px),
-    radial-gradient(circle at 82% 22%, rgba(140, 90, 35, 0.07) 0 26px, transparent 27px),
-    radial-gradient(circle at 14% 78%, transparent 0 13px, rgba(120, 72, 25, 0.18) 14px, transparent 16px),
-    /* 几块水渍 */
-    radial-gradient(ellipse 70px 46px at 20% 30%, rgba(130, 85, 35, 0.16), transparent 70%),
-    radial-gradient(ellipse 90px 60px at 75% 70%, rgba(130, 85, 35, 0.14), transparent 70%),
-    /* 斑驳 */
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='m'><feTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='4' seed='5' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.28  0 0 0 0 0.1  0 0 0 0.6 -0.18'/></filter><rect width='100%' height='100%' filter='url(%23m)'/></svg>"),
-    /* 纸张纤维 */
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.3  0 0 0 0 0.12  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  /* 边缘做旧、发焦 */
-  box-shadow:
-    inset 0 0 34px var(--parchment-burnt),
-    inset 0 0 10px rgba(70, 38, 10, 0.55);
-  color: var(--ink);
+  /* 上下留出被卷边盖住的部分 */
+  padding: 30px 30px 32px;
   font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'STSong', 'SimSun', 'Songti SC', serif;
   line-height: 1.85;
   /* 墨水微微洇开 */
@@ -242,18 +123,35 @@
   opacity: 0.7;
 }
 
-/* ---------- 关闭按钮：上卷边右侧，墨线画的小圆圈 ---------- */
+/* ================= 卷边 ================= */
+.scroll-letter__roll {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  display: block;
+  overflow: visible;
+  will-change: transform;
+  pointer-events: none;
+}
+.scroll-letter__roll--top {
+  top: 0;
+}
+.scroll-letter__roll--bottom {
+  top: var(--bottom-top);
+}
+
+/* ---------- 关闭按钮：上端卷边右侧，墨线画的小圆圈 ---------- */
 .scroll-letter__close {
   position: absolute;
-  top: 50%;
-  right: 20px;
   z-index: 3;
+  top: var(--close-top);
+  right: calc(var(--letter-margin) + 14px);
   width: 20px;
   height: 20px;
   padding: 0;
   border: 1px solid rgba(90, 51, 21, 0.75);
   border-radius: 50%;
-  background: rgba(245, 230, 195, 0.85);
+  background: rgba(240, 222, 180, 0.85);
   color: #5a3315;
   font-family: Georgia, serif;
   font-size: 15px;
@@ -274,23 +172,18 @@
 }
 
 /* ================= 动画 ================= */
-.scroll-letter.is-ready .scroll-letter__paper {
-  animation: scroll-letter-unroll var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
+/* 信纸露出的边缘和下端纸卷用同样的时长和缓动，纸卷始终压在边缘上 */
+.scroll-letter.is-ready .scroll-letter__sheet-wrap {
+  animation: scroll-letter-reveal var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
 }
-.scroll-letter.is-closing .scroll-letter__paper {
-  animation: scroll-letter-rollup var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
+.scroll-letter.is-ready .scroll-letter__roll--bottom {
+  animation: scroll-letter-drop var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
 }
-
-/* 下纸卷随展开变细，纸面纹理同步转动 */
-.scroll-letter.is-ready .scroll-letter__curl--bottom {
-  animation:
-    scroll-letter-curl-shrink var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards,
-    scroll-letter-curl-spin var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
+.scroll-letter.is-closing .scroll-letter__sheet-wrap {
+  animation: scroll-letter-hide var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
 }
-.scroll-letter.is-closing .scroll-letter__curl--bottom {
-  animation:
-    scroll-letter-curl-grow var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards,
-    scroll-letter-curl-unspin var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
+.scroll-letter.is-closing .scroll-letter__roll--bottom {
+  animation: scroll-letter-lift var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
 }
 
 @keyframes scroll-letter-appear {
@@ -298,44 +191,33 @@
   to { opacity: 1; }
 }
 
-@keyframes scroll-letter-unroll {
-  from { max-height: 0; }
-  to { max-height: var(--letter-height); }
+@keyframes scroll-letter-reveal {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
-@keyframes scroll-letter-rollup {
-  from { max-height: var(--letter-height); }
-  to { max-height: 0; }
+@keyframes scroll-letter-hide {
+  from { clip-path: inset(0 0 0 0); }
+  to { clip-path: inset(0 0 100% 0); }
 }
 
-@keyframes scroll-letter-curl-shrink {
-  from { height: var(--curl-d-full); }
-  to { height: var(--curl-d); }
+@keyframes scroll-letter-drop {
+  from { transform: translateY(0); }
+  to { transform: translateY(var(--letter-height)); }
 }
 
-@keyframes scroll-letter-curl-grow {
-  from { height: var(--curl-d); }
-  to { height: var(--curl-d-full); }
-}
-
-/* 只移动斑驳和纤维两层，明暗保持不动，看起来像纸卷在转 */
-@keyframes scroll-letter-curl-spin {
-  from { background-position: 0 0, 0 0, 0 0, 0 0; }
-  to { background-position: 0 0, 0 0, 0 -120px, 0 -160px; }
-}
-
-@keyframes scroll-letter-curl-unspin {
-  from { background-position: 0 0, 0 0, 0 -120px, 0 -160px; }
-  to { background-position: 0 0, 0 0, 0 0, 0 0; }
+@keyframes scroll-letter-lift {
+  from { transform: translateY(var(--letter-height)); }
+  to { transform: translateY(0); }
 }
 
 /* 系统设置了减少动态效果时，直接显示 / 收起 */
 @media (prefers-reduced-motion: reduce) {
   .scroll-letter,
-  .scroll-letter.is-ready .scroll-letter__paper,
-  .scroll-letter.is-closing .scroll-letter__paper,
-  .scroll-letter.is-ready .scroll-letter__curl--bottom,
-  .scroll-letter.is-closing .scroll-letter__curl--bottom {
+  .scroll-letter.is-ready .scroll-letter__sheet-wrap,
+  .scroll-letter.is-ready .scroll-letter__roll--bottom,
+  .scroll-letter.is-closing .scroll-letter__sheet-wrap,
+  .scroll-letter.is-closing .scroll-letter__roll--bottom {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }

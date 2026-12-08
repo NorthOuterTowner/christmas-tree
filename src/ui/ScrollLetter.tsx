@@ -1,47 +1,179 @@
-// 启动时左侧展开的羊皮卷信（西幻风格）：上端卷边固定，信纸带着下端的纸卷从上往下展开；点击 × 或按 Esc 收起后移除
+// 启动时左侧展开的羊皮卷信（西幻风格）：上端卷边固定，信纸带着下端纸卷从上往下展开；点击 × 或按 Esc 收起后移除
 //
-// 结构：上卷边 → 信纸（毛边、污渍、首字下沉、火漆印）→ 下纸卷
-//   卷边和纸卷都是羊皮纸自己卷成的，不用木轴；两端用 SVG 画出纸卷的螺旋截面
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+// 信纸和卷边都用 SVG 滤镜生成羊皮纸：
+//   起伏（噪声高度图打光）→ 斑驳 → 霉斑 → 不规则的焦边，再整体做一次位移扭曲得到毛边
+// 卷边没有木轴和端盖，是羊皮纸自己卷成的：轮廓有起伏，外层纸边横贯卷边，两端露出几道错开的纸层
+// 展开动画：信纸用 clip-path 从上往下露出，下端纸卷同步向下平移；SVG 本身不变，滤镜只计算一次
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { CONFIG } from '../config';
+import { createRollShape, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
 
 type Phase = 'open' | 'closing' | 'closed';
 
-// 纸卷的螺旋截面：按左端绘制，右端通过 CSS 镜像。preserveAspectRatio="none" 让它随纸卷粗细一起缩放
-const CurlEnd = ({ side }: { side: 'left' | 'right' }) => (
-  <svg
-    className={`scroll-letter__curl-end scroll-letter__curl-end--${side}`}
-    viewBox="0 0 16 30"
-    preserveAspectRatio="none"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <ellipse cx="8" cy="15" rx="6.4" ry="14.2" fill="#c9a66b" stroke="#7a5426" strokeWidth="0.6" />
-    <ellipse cx="8" cy="15" rx="5.6" ry="13" fill="#e4cc96" />
-    {/* 一圈圈卷起来的纸层 */}
-    <path
-      d="M8 15 A0.9 2 0 0 1 8 19 A1.35 3 0 0 1 8 13 A1.8 4 0 0 1 8 21 A2.25 5 0 0 1 8 11 A2.7 6 0 0 1 8 23 A3.15 7 0 0 1 8 9 A3.6 8 0 0 1 8 25 A4.05 9 0 0 1 8 7 A4.5 10 0 0 1 8 27 A4.95 11 0 0 1 8 5"
-      fill="none"
-      stroke="#8a6232"
-      strokeWidth="0.55"
-      strokeLinecap="round"
-      vectorEffect="non-scaling-stroke"
-    />
-    {/* 螺旋中心的空洞 */}
-    <ellipse cx="8" cy="15.6" rx="0.7" ry="1.4" fill="#5a3a18" />
-  </svg>
+// 羊皮纸滤镜。burn 为焦边向内渗透的宽度，rough 为毛边扭曲幅度，roughY 为滤镜区域上下额外留出的比例
+const PaperFilters = ({ id, seed, burn, rough, roughY }: { id: string; seed: number; burn: number; rough: number; roughY: number }) => (
+  <>
+    <filter id={`${id}-paper`} x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+      {/* 起伏：低频噪声当作高度图，斜上方打光，得到皮纸的凹凸和褶皱 */}
+      <feTurbulence type="fractalNoise" baseFrequency="0.016" numOctaves={5} seed={seed} result="relief" />
+      <feDiffuseLighting in="relief" surfaceScale={1.8} diffuseConstant={1.16} lightingColor="#fff7e4" result="light">
+        <feDistantLight azimuth={225} elevation={60} />
+      </feDiffuseLighting>
+      <feBlend in="SourceGraphic" in2="light" mode="multiply" result="lit" />
+      {/* 斑驳：大块的深浅不均 */}
+      <feTurbulence type="fractalNoise" baseFrequency="0.007" numOctaves={3} seed={seed + 7} result="blotch" />
+      <feColorMatrix in="blotch" values="0 0 0 0 0.42  0 0 0 0 0.25  0 0 0 0 0.08  0 0 0 1.5 -0.6" result="stain" />
+      {/* 霉斑：零星的褐色小点 */}
+      <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves={2} seed={seed + 13} result="speck" />
+      <feColorMatrix in="speck" values="0 0 0 0 0.45  0 0 0 0 0.26  0 0 0 0 0.09  0 0 0 3 -2.3" result="fox" />
+      {/* 焦边：边缘向内渐变的焦黄，宽度随斑驳噪声变化，不是一圈均匀的阴影 */}
+      <feGaussianBlur in="SourceAlpha" stdDeviation={burn} result="soft" />
+      <feComposite in="SourceAlpha" in2="soft" operator="out" result="rim" />
+      <feComposite in="rim" in2="blotch" operator="arithmetic" k1={2.4} result="rimNoisy" />
+      <feFlood floodColor="#5c300c" />
+      <feComposite in2="rimNoisy" operator="in" result="burnt" />
+      {/* 最外沿一道细的深色纸边 */}
+      <feGaussianBlur in="SourceAlpha" stdDeviation={1.4} result="soft2" />
+      <feComposite in="SourceAlpha" in2="soft2" operator="out" result="edge" />
+      <feFlood floodColor="#3a1c05" floodOpacity={0.75} />
+      <feComposite in2="edge" operator="in" result="edgeLine" />
+      <feMerge result="all">
+        <feMergeNode in="lit" />
+        <feMergeNode in="stain" />
+        <feMergeNode in="fox" />
+        <feMergeNode in="burnt" />
+        <feMergeNode in="edgeLine" />
+      </feMerge>
+      <feComposite in="all" in2="SourceAlpha" operator="in" />
+    </filter>
+    {/* 毛边：用噪声扭曲整个形状，边缘变得参差，直线变得略有起伏 */}
+    <filter
+      id={`${id}-rough`}
+      x="-5%"
+      y={`${-roughY * 100}%`}
+      width="110%"
+      height={`${100 + roughY * 200}%`}
+      colorInterpolationFilters="sRGB"
+    >
+      <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves={4} seed={seed + 3} result="warp" />
+      <feDisplacementMap in="SourceGraphic" in2="warp" scale={rough} xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+  </>
 );
 
-// 卷边 / 纸卷
-const Curl = ({ position, children }: { position: 'top' | 'bottom'; children?: ReactNode }) => (
-  <div className={`scroll-letter__curl scroll-letter__curl--${position}`}>
-    <CurlEnd side="left" />
-    <CurlEnd side="right" />
-    {children}
-  </div>
-);
+// 上端卷边 / 下端纸卷
+const Roll = ({ kind, seed }: { kind: 'top' | 'bottom'; seed: number }) => {
+  const { width, curl, paperColor } = CONFIG.letter;
+  const layout = getScrollLayout(width, curl);
+  const m = curl.margin;
+  const d = kind === 'top' ? curl.top : curl.bottom;
+  const y0 = kind === 'top' ? layout.topY0 : layout.bottomY0;
+  const svgW = layout.stageWidth;
+  const svgH = kind === 'top' ? layout.topSvgHeight : layout.bottomSvgHeight;
+  const id = `scroll-letter-${kind}`;
+  // 卷边比信纸稍宽：外层纸绕在卷上，端头略微鼓出
+  const shape = useMemo(
+    () => createRollShape(m - 3, m + width + 3, y0, d, kind === 'top' ? 0.64 : 0.34, seed),
+    [m, width, y0, d, kind, seed]
+  );
+
+  return (
+    <svg
+      className={`scroll-letter__roll scroll-letter__roll--${kind}`}
+      width={svgW}
+      height={svgH}
+      viewBox={`0 0 ${svgW} ${svgH}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <PaperFilters id={id} seed={seed} burn={3.5} rough={3} roughY={0.25} />
+        {/* 卷边的明暗：上方受光、中上一道高光、下方背光 */}
+        <linearGradient id={`${id}-shade`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3a1e06" stopOpacity={0.45} />
+          <stop offset="0.17" stopColor="#fff5da" stopOpacity={0.5} />
+          <stop offset="0.36" stopColor="#fff5da" stopOpacity={0} />
+          <stop offset="0.68" stopColor="#4a2808" stopOpacity={0.18} />
+          <stop offset="1" stopColor="#2e1604" stopOpacity={0.62} />
+        </linearGradient>
+        {/* 端头颜色更深 */}
+        <linearGradient id={`${id}-ends`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#4a2606" stopOpacity={0.5} />
+          <stop offset="0.04" stopColor="#4a2606" stopOpacity={0} />
+          <stop offset="0.96" stopColor="#4a2606" stopOpacity={0} />
+          <stop offset="1" stopColor="#4a2606" stopOpacity={0.5} />
+        </linearGradient>
+        <filter id={`${id}-blur`} x="-10%" y="-150%" width="120%" height="400%">
+          <feGaussianBlur stdDeviation={3} />
+        </filter>
+        <filter id={`${id}-blur-sm`} x="-5%" y="-200%" width="110%" height="500%">
+          <feGaussianBlur stdDeviation={0.7} />
+        </filter>
+      </defs>
+
+      {/* 卷边投在信纸上的阴影：上端卷边投在下方，下端纸卷投在上方 */}
+      {kind === 'top' ? (
+        <rect x={m} y={y0 + d - 5} width={width} height={9} fill="#2e1604" opacity={0.5} filter={`url(#${id}-blur)`} />
+      ) : (
+        <rect x={m} y={y0 - 3} width={width} height={7} fill="#2e1604" opacity={0.35} filter={`url(#${id}-blur)`} />
+      )}
+
+      <g filter={`url(#${id}-rough)`}>
+        <path d={shape.body} fill={paperColor} filter={`url(#${id}-paper)`} />
+        <path d={shape.body} fill={`url(#${id}-shade)`} />
+        <path d={shape.body} fill={`url(#${id}-ends)`} />
+        {shape.layers.map((p, i) => (
+          <path
+            key={i}
+            d={p}
+            fill="none"
+            stroke="#5a3210"
+            strokeOpacity={i < 2 ? 0.5 : 0.3}
+            strokeWidth={0.7}
+            strokeLinecap="round"
+          />
+        ))}
+        {/* 外层纸边：下方一道柔和的阴影，边上一道受光的亮线 */}
+        <path
+          d={shape.lip}
+          fill="none"
+          stroke="#2e1604"
+          strokeOpacity={0.45}
+          strokeWidth={2.2}
+          transform="translate(0 1.3)"
+          filter={`url(#${id}-blur-sm)`}
+        />
+        <path d={shape.lip} fill="none" stroke="#fff4d6" strokeOpacity={0.8} strokeWidth={0.8} strokeLinecap="round" />
+      </g>
+    </svg>
+  );
+};
+
+// 平铺的信纸，高度与信的内容一致
+const Sheet = ({ height }: { height: number }) => {
+  const { width, curl, paperColor } = CONFIG.letter;
+  const svgW = width + curl.margin * 2;
+  const id = 'scroll-letter-sheet';
+  return (
+    <svg
+      className="scroll-letter__sheet"
+      width={svgW}
+      height={height}
+      viewBox={`0 0 ${svgW} ${height}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <PaperFilters id={id} seed={5} burn={16} rough={7} roughY={0.03} />
+      </defs>
+      <g filter={`url(#${id}-rough)`}>
+        <rect x={curl.margin} y={0} width={width} height={height} fill={paperColor} filter={`url(#${id}-paper)`} />
+      </g>
+    </svg>
+  );
+};
 
 // 标题下的花饰分隔线
 const Flourish = () => (
@@ -108,9 +240,10 @@ const WaxSeal = () => (
 
 export const ScrollLetter = () => {
   const [phase, setPhase] = useState<Phase>('open');
-  const { delayMs, unrollMs, width, maxHeightVh, title, paragraphs, signature, date } = CONFIG.letter;
+  const { delayMs, unrollMs, width, maxHeightVh, curl, title, paragraphs, signature, date } = CONFIG.letter;
+  const layout = getScrollLayout(width, curl);
   const contentRef = useRef<HTMLDivElement>(null);
-  // 信纸展开后的实际高度。按内容高度展开，展开 / 收起的速度才均匀（用 max-height 上限会出现停顿）
+  // 信纸展开后的实际高度，信纸 SVG 和展开距离都按它计算。字体加载完成后高度可能变化，因此持续观察
   const [paperHeight, setPaperHeight] = useState<number | null>(null);
 
   useLayoutEffect(() => {
@@ -118,8 +251,9 @@ export const ScrollLetter = () => {
     if (!el) return;
     const measure = () => setPaperHeight(el.offsetHeight);
     measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   // Esc 收起
@@ -134,14 +268,20 @@ export const ScrollLetter = () => {
 
   if (phase === 'closed') return null;
 
+  const h = paperHeight ?? 0;
   // 时间与尺寸通过 CSS 变量传给样式表
   const vars = {
     '--letter-delay': `${delayMs}ms`,
     '--letter-unroll': `${unrollMs}ms`,
     '--letter-roll': `${unrollMs / 2}ms`,
-    '--letter-width': `${width}px`,
+    '--letter-margin': `${curl.margin}px`,
     '--letter-max-height': `${maxHeightVh}vh`,
-    '--letter-height': `${paperHeight ?? 0}px`
+    '--letter-height': `${h}px`,
+    '--stage-width': `${layout.stageWidth}px`,
+    '--stage-height': `${layout.sheetTop + h + layout.bottomBelow}px`,
+    '--sheet-top': `${layout.sheetTop}px`,
+    '--bottom-top': `${layout.bottomTop}px`,
+    '--close-top': `${layout.topY0 + curl.top / 2}px`
   } as CSSProperties;
 
   const classes = ['scroll-letter'];
@@ -149,30 +289,15 @@ export const ScrollLetter = () => {
   if (phase === 'closing') classes.push('is-closing');
 
   return (
-    <aside
-      className={classes.join(' ')}
-      style={vars}
-      role="dialog"
-      aria-label={title}
-    >
-      <Curl position="top">
-        <button
-          type="button"
-          className="scroll-letter__close"
-          onClick={() => setPhase('closing')}
-          aria-label="关闭信件"
-        >
-          ×
-        </button>
-      </Curl>
-
+    <aside className={classes.join(' ')} style={vars} role="dialog" aria-label={title}>
       <div
-        className="scroll-letter__paper"
+        className="scroll-letter__sheet-wrap"
         onAnimationEnd={(e) => {
           // 只响应信纸自身的收起动画
           if (e.target === e.currentTarget && phase === 'closing') setPhase('closed');
         }}
       >
+        {paperHeight !== null && paperHeight > 0 && <Sheet height={paperHeight} />}
         <div ref={contentRef} className="scroll-letter__content">
           <h2 className="scroll-letter__title">{title}</h2>
           <Flourish />
@@ -189,7 +314,12 @@ export const ScrollLetter = () => {
         </div>
       </div>
 
-      <Curl position="bottom" />
+      <Roll kind="top" seed={17} />
+      <Roll kind="bottom" seed={42} />
+
+      <button type="button" className="scroll-letter__close" onClick={() => setPhase('closing')} aria-label="关闭信件">
+        ×
+      </button>
     </aside>
   );
 };
