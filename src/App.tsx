@@ -17,6 +17,7 @@ import { useAudioUnlock } from './hooks/useAudioUnlock';
 import { Experience } from './scene/Experience';
 import type { HandMotion, SceneState } from './types';
 import { AiStatus, DebugButton } from './ui/Hud';
+import { ScrollLetter } from './ui/ScrollLetter';
 
 export default function GrandTreeApp() {
   const [sceneState, setSceneState] = useState<SceneState>('CHAOS');
@@ -37,6 +38,7 @@ export default function GrandTreeApp() {
 
       <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)} />
       <AiStatus status={aiStatus} />
+      <ScrollLetter />
     </div>
   );
 }
