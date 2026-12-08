@@ -28,6 +28,7 @@ release/
 public/photos/*
 public/notes/*
 public/voices/*
+public/letter.json
 
 # youzi-imgmin 压缩备份与报告
 .imgmin/

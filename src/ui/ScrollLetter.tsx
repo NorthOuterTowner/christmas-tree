@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { CONFIG } from '../config';
+import type { LetterContent } from '../lib/letter';
 import { createRollShape, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
 
@@ -238,9 +239,10 @@ const WaxSeal = () => (
   </svg>
 );
 
-export const ScrollLetter = () => {
+export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
   const [phase, setPhase] = useState<Phase>('open');
-  const { delayMs, unrollMs, width, maxHeightVh, curl, title, paragraphs, signature, date } = CONFIG.letter;
+  const { delayMs, unrollMs, width, maxHeightVh, curl } = CONFIG.letter;
+  const { title, paragraphs, signature, date } = letter;
   const layout = getScrollLayout(width, curl);
   const contentRef = useRef<HTMLDivElement>(null);
   // 信纸展开后的实际高度，信纸 SVG 和展开距离都按它计算。字体加载完成后高度可能变化，因此持续观察
@@ -289,7 +291,7 @@ export const ScrollLetter = () => {
   if (phase === 'closing') classes.push('is-closing');
 
   return (
-    <aside className={classes.join(' ')} style={vars} role="dialog" aria-label={title}>
+    <aside className={classes.join(' ')} style={vars} role="dialog" aria-label={title ?? '信件'}>
       <div
         className="scroll-letter__sheet-wrap"
         onAnimationEnd={(e) => {
@@ -299,16 +301,20 @@ export const ScrollLetter = () => {
       >
         {paperHeight !== null && paperHeight > 0 && <Sheet height={paperHeight} />}
         <div ref={contentRef} className="scroll-letter__content">
-          <h2 className="scroll-letter__title">{title}</h2>
-          <Flourish />
+          {title && (
+            <>
+              <h2 className="scroll-letter__title">{title}</h2>
+              <Flourish />
+            </>
+          )}
           {paragraphs.map((p, i) => (
             <p key={i} className="scroll-letter__text">{p}</p>
           ))}
           <div className="scroll-letter__closing">
             <WaxSeal />
             <div className="scroll-letter__sign">
-              <p className="scroll-letter__signature">{signature}</p>
-              <p className="scroll-letter__date">{date}</p>
+              {signature && <p className="scroll-letter__signature">{signature}</p>}
+              {date && <p className="scroll-letter__date">{date}</p>}
             </div>
           </div>
         </div>

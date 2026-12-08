@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { GestureController } from './gesture/GestureController';
 import { createHandMotion } from './gesture/handTracking';
 import { useAudioUnlock } from './hooks/useAudioUnlock';
+import { useLetter } from './hooks/useLetter';
 import { Experience } from './scene/Experience';
 import type { HandMotion, SceneState } from './types';
 import { AiStatus, DebugButton } from './ui/Hud';
@@ -26,6 +27,7 @@ export default function GrandTreeApp() {
   const [aiStatus, setAiStatus] = useState("INITIALIZING...");
   const [debugMode, setDebugMode] = useState(false);
   useAudioUnlock();
+  const letter = useLetter();   // public/letter.json 不存在或没有正文时为 null，不显示卷轴信
 
   return (
     <div style={{ width: '100vw', height: '100vh', backgroundColor: '#000', position: 'relative', overflow: 'hidden' }}>
@@ -38,7 +40,7 @@ export default function GrandTreeApp() {
 
       <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)} />
       <AiStatus status={aiStatus} />
-      <ScrollLetter />
+      {letter && <ScrollLetter letter={letter} />}
     </div>
   );
 }

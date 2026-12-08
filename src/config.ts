@@ -17,6 +17,10 @@ export const TOP_PHOTO_NAME = 'top';
 export const NOTE_DIR = '/notes';
 export const VOICE_DIR = '/voices';
 
+// 卷轴信 (public/letter.json)：启动时在左侧展开。格式见 README 的"卷轴信"一节；
+// 文件不存在或没有正文时不显示卷轴信
+export const LETTER_PATH = '/letter.json';
+
 // 手势识别模型与运行时（本地文件）
 export const MEDIAPIPE_WASM_DIR = '/mediapipe';
 export const GESTURE_MODEL_PATH = '/mediapipe/gesture_recognizer.task';
@@ -161,16 +165,8 @@ export const CONFIG = {
       bottom: 34,            // 下端纸卷的粗细（卷着大部分信纸，比上端粗）
       margin: 10,            // 信纸左右留给毛边和卷边的空白
       shadow: 12             // 卷边投在信纸上的阴影范围
-    },
-    // 信的内容（占位），正文按段落分行
-    title: '致 亲爱的你',
-    paragraphs: [
-      '这里是信的第一段占位文字。之后可以换成想说的话。',
-      '这里是第二段占位文字。可以写这一年的回忆，或者对新一年的期待。',
-      '这里是第三段占位文字。'
-    ],
-    signature: '—— 署名',
-    date: '2026 年 12 月'
+    }
+    // 信的内容不在这里，见上方的 LETTER_PATH
   },
   focus: {
     // 捏住时飞到用户面前的照片

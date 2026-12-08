@@ -49,6 +49,7 @@ src/
 │  └─ handTracking.ts          手势规则：捏、食指朝上、拨动、张开/握拳
 ├─ hooks/
 │  ├─ usePhotos.ts             按清单加载照片，失败的跳过
+│  ├─ useLetter.ts             启动时读取卷轴信内容
 │  └─ useAudioUnlock.ts        首次点击或按键时解锁 AudioContext
 ├─ lib/
 │  ├─ assets.ts                读取文件夹清单、读取文本、识别回退的 index.html
@@ -56,8 +57,12 @@ src/
 │  ├─ treeShape.ts             树的分层轮廓、树体 / 树表面（按体积 / 面积均匀）/ 散开位置的随机采样
 │  ├─ ornamentGeometry.ts      礼物盒、彩球、糖果棒的程序化造型和条纹贴图
 │  ├─ messageCanvas.ts         在 Canvas 上绘制便签和语音条
-│  └─ snowflakeTexture.ts      在 Canvas 上绘制六角雪花贴图
-└─ ui/Hud.tsx                  DEBUG 按钮、AI 状态文字
+│  ├─ snowflakeTexture.ts      在 Canvas 上绘制六角雪花贴图
+│  ├─ letter.ts                读取并校验 public/letter.json（卷轴信内容）
+│  └─ parchment.ts             羊皮卷卷边的轮廓路径、卷边与信纸的相对位置
+└─ ui/
+   ├─ Hud.tsx                  DEBUG 按钮、AI 状态文字
+   └─ ScrollLetter.tsx         启动时左侧展开的羊皮卷信（样式在 scrollLetter.css）
 vite.config.ts                 media-manifest 与 prune-public-assets 两个构建插件
 public/                        运行时资源，原样复制进 dist/
 src-tauri/                     Tauri 桌面端（main.rs、Cargo.toml、tauri.conf.json）
@@ -91,6 +96,8 @@ scripts/package.ps1            一键打包脚本
 | 支持的文件后缀（照片、便签、语音） | `vite.config.ts` 的 `MEDIA_MANIFESTS` |
 | 更换环境贴图 | `src/config.ts` 的 `ENVIRONMENT_HDR`，同时修改 `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
 | 界面按钮和状态文字 | `src/ui/Hud.tsx` |
+| 卷轴信的外观、展开动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter` |
+| 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
 | 打包流程 | `scripts/package.ps1` |
 
@@ -127,7 +134,9 @@ scripts/package.ps1            一键打包脚本
 
 开发服务器和 Tauri 对不存在的路径都会返回 `index.html`，状态码仍为 200，因此读取文件时要检查内容是否为 HTML，现有的 `looksLikeHtml`、`isHtmlContentType` 已经做了这一步。新增的资源请求请复用这些函数，否则不存在的文件会被当成正常内容显示。
 
-上述三个文件夹的内容已加入 `.gitignore`，仓库中没有用户的照片、便签和语音。代码需要在这些文件夹为空时正常运行。
+卷轴信的内容是单个文件 `public/letter.json`，不经过清单，由 `lib/letter.ts` 的 `loadLetter` 在启动时读取；格式在 `README.md` 的卷轴信一节说明。
+
+上述三个文件夹的内容和 `public/letter.json` 已加入 `.gitignore`，仓库中没有用户的照片、便签、语音和信。代码需要在这些文件夹为空、`letter.json` 不存在时正常运行，此时不显示卷轴信。
 
 prune-public-assets 插件会在构建后删除 `dist/hdri/` 和 `dist/models/` 中不在 `keep` 列表里的文件，以减小安装包体积。代码中新用到这两个目录的文件时，必须把文件名加入 `keep`，否则桌面端会找不到该文件。
 
