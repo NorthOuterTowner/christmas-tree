@@ -24,8 +24,16 @@
   top: var(--sheet-top);
   left: 0;
   width: var(--stage-width);
-  /* 未展开时完全隐藏，展开时从上往下露出 */
-  clip-path: inset(0 0 100% 0);
+  /* 展开方式：外层带着裁剪窗口从上方向下平移，内层反向平移抵消，信纸保持不动。
+     未展开时外层在信纸上方，信纸完全在窗口之外。两层都只改 transform，由合成线程执行 */
+  overflow: hidden;
+  transform: translateY(-100%);
+  will-change: transform;
+}
+
+.scroll-letter__sheet-inner {
+  transform: translateY(100%);
+  will-change: transform;
 }
 
 .scroll-letter__sheet {
@@ -334,6 +342,12 @@
 .scroll-letter.is-ready .scroll-letter__sheet-wrap {
   animation: scroll-letter-reveal var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
 }
+.scroll-letter.is-ready .scroll-letter__sheet-inner {
+  animation: scroll-letter-reveal-inner var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
+}
+.scroll-letter.is-closing .scroll-letter__sheet-inner {
+  animation: scroll-letter-hide-inner var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
+}
 .scroll-letter.is-ready .scroll-letter__roll--bottom {
   animation: scroll-letter-drop var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
 }
@@ -382,14 +396,23 @@
   100% { opacity: 0; }
 }
 
+/* 外层与内层的平移量相同、方向相反，缓动和时长一致，信纸在屏幕上始终不动 */
 @keyframes scroll-letter-reveal {
-  from { clip-path: inset(0 0 100% 0); }
-  to { clip-path: inset(0 0 0 0); }
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+@keyframes scroll-letter-reveal-inner {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
 @keyframes scroll-letter-hide {
-  from { clip-path: inset(0 0 0 0); }
-  to { clip-path: inset(0 0 100% 0); }
+  from { transform: translateY(0); }
+  to { transform: translateY(-100%); }
+}
+@keyframes scroll-letter-hide-inner {
+  from { transform: translateY(0); }
+  to { transform: translateY(100%); }
 }
 
 @keyframes scroll-letter-drop {
@@ -406,6 +429,8 @@
 @media (prefers-reduced-motion: reduce) {
   .scroll-letter,
   .scroll-letter.is-ready .scroll-letter__sheet-wrap,
+  .scroll-letter.is-ready .scroll-letter__sheet-inner,
+  .scroll-letter.is-closing .scroll-letter__sheet-inner,
   .scroll-letter.is-ready .scroll-letter__roll--bottom,
   .scroll-letter.is-closing .scroll-letter__sheet-wrap,
   .scroll-letter.is-closing .scroll-letter__roll--bottom,

@@ -42,6 +42,7 @@ src/
 │  ├─ FairyLights.tsx          彩灯
 │  ├─ TopStar.tsx              树顶五角星，可贴 top 照片
 │  ├─ MessageCard.tsx          便签 / 语音条；"食指朝上"手势触发
+│  ├─ SceneReady.tsx           场景渲染满若干帧后通知 App 淡入画布
 │  ├─ Snowfall.tsx             下雪（雪粒 + 雪花），只在树聚合时出现，围绕镜头循环
 │  └─ useGestureCamera.ts      根据手势角速度旋转相机（惯性、俯仰限位）
 ├─ gesture/
@@ -100,6 +101,7 @@ scripts/package.ps1            一键打包脚本
 | 界面按钮和状态文字 | `src/ui/Hud.tsx` |
 | 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。翻页时飞走 / 飞回的纸是 `scroll-letter__flip`，层级在信纸和卷边之间 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
+| 启动顺序（先卷轴、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
 | 打包流程 | `scripts/package.ps1` |
 

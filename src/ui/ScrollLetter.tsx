@@ -3,7 +3,9 @@
 // 信纸和卷边都用 SVG 滤镜生成羊皮纸：
 //   起伏（噪声高度图打光）→ 斑驳 → 霉斑 → 不规则的焦边，再整体做一次位移扭曲得到毛边
 // 卷边没有木轴和端盖，是羊皮纸自己卷成的：轮廓有起伏，外层纸边横贯卷边，两端露出几道错开的纸层
-// 展开动画：信纸用 clip-path 从上往下露出，下端纸卷同步向下平移；SVG 本身不变，滤镜只计算一次
+// 展开动画：外层（overflow: hidden）从上方向下平移，内层同时反向平移，信纸本身不动，
+// 看起来是裁剪窗口从上往下打开；下端纸卷同步向下平移。全程只改 transform，由合成线程执行，
+// 不受主线程繁忙影响；SVG 本身不变，滤镜只计算一次
 //
 // 多页：右下角的 ◀ ▶（或方向键）翻页。信纸高度按最高的一页计算，翻页时卷轴大小不变
 //   前进：当前页的一张纸从卷边之间被抽走（向左滑出、淡出），下面露出下一页
@@ -307,8 +309,19 @@ const Triangle = ({ dir }: { dir: 'left' | 'right' }) => (
   </svg>
 );
 
-export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
+// onSettled：卷轴展开完成或被关闭时调用（只调用一次），App 据此开始加载 3D 场景
+export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onSettled?: () => void }) => {
   const [phase, setPhase] = useState<Phase>('open');
+  const settledRef = useRef(false);
+  const settle = useCallback(() => {
+    if (settledRef.current) return;
+    settledRef.current = true;
+    onSettled?.();
+  }, [onSettled]);
+  const close = useCallback(() => {
+    setPhase('closing');
+    settle();
+  }, [settle]);
   const [page, setPage] = useState(0);
   const [flip, setFlip] = useState<Flip | null>(null);
   const { delayMs, unrollMs, pageTurnMs, width, maxHeightVh, curl } = CONFIG.letter;
@@ -366,13 +379,13 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
   useEffect(() => {
     if (phase !== 'open') return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPhase('closing');
+      if (e.key === 'Escape') close();
       else if (e.key === 'ArrowLeft') turn(-1);
       else if (e.key === 'ArrowRight') turn(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, turn]);
+  }, [phase, turn, close]);
 
   if (phase === 'closed') return null;
 
@@ -406,10 +419,13 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
       <div
         className="scroll-letter__sheet-wrap"
         onAnimationEnd={(e) => {
-          // 只响应信纸自身的收起动画
-          if (e.target === e.currentTarget && phase === 'closing') setPhase('closed');
+          // 只响应外层自身的动画（内层反向平移的动画也会冒泡到这里）
+          if (e.target !== e.currentTarget) return;
+          if (e.animationName === 'scroll-letter-reveal') settle();
+          else if (e.animationName === 'scroll-letter-hide') setPhase('closed');
         }}
       >
+        <div className="scroll-letter__sheet-inner">
         {paperHeight !== null && paperHeight > 0 && <Sheet height={paperHeight} id="scroll-letter-sheet" />}
         <div ref={contentRef} className={contentClass}>
           {/* 所有页叠在同一格中，只显示当前页；容器高度因此等于最高的一页 */}
@@ -420,6 +436,7 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
               </div>
             ))}
           </div>
+        </div>
         </div>
       </div>
 
@@ -442,7 +459,7 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
       <Roll kind="top" seed={17} />
       <Roll kind="bottom" seed={42} />
 
-      <button type="button" className="scroll-letter__close" onClick={() => setPhase('closing')} aria-label="关闭信件">
+      <button type="button" className="scroll-letter__close" onClick={close} aria-label="关闭信件">
         ×
       </button>
 

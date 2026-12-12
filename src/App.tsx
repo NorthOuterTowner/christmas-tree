@@ -8,14 +8,16 @@
 //   hooks/                  照片加载、音频解锁
 //   lib/                    资源请求、音频、树形采样、便签/语音条绘制
 //   ui/                     DEBUG 按钮、AI 状态
-import { useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GestureController } from './gesture/GestureController';
 import { createHandMotion } from './gesture/handTracking';
 import { useAudioUnlock } from './hooks/useAudioUnlock';
 import { useLetter } from './hooks/useLetter';
+import { CONFIG } from './config';
 import { Experience } from './scene/Experience';
+import { SceneReady } from './scene/SceneReady';
 import type { HandMotion, SceneState } from './types';
 import { AiStatus, DebugButton } from './ui/Hud';
 import { ScrollLetter } from './ui/ScrollLetter';
@@ -27,20 +29,58 @@ export default function GrandTreeApp() {
   const [aiStatus, setAiStatus] = useState("INITIALIZING...");
   const [debugMode, setDebugMode] = useState(false);
   useAudioUnlock();
-  const letter = useLetter();   // public/letter.json 不存在或没有正文时为 null，不显示卷轴信
+  // 读取中为 undefined；public/letter.json 不存在或没有正文时为 null，不显示卷轴信
+  const letter = useLetter();
+
+  // 分阶段启动，参数见 CONFIG.startup：
+  //   1. 只显示卷轴信，等它展开完成（或被关闭）
+  //   2. 挂载 3D 场景，画布先保持透明，渲染满若干帧（着色器编译完）后淡入
+  //   3. 场景淡入后再加载手势识别模型
+  // 没有信时直接从第 2 步开始
+  const [letterSettled, setLetterSettled] = useState(false);
+  const [sceneVisible, setSceneVisible] = useState(false);
+  const [gestureStarted, setGestureStarted] = useState(false);
+  const sceneStarted = letter === null || letterSettled;
+  const onLetterSettled = useCallback(() => setLetterSettled(true), []);
+  const onSceneReady = useCallback(() => setSceneVisible(true), []);
+
+  // 保险：万一没有收到卷轴展开结束的通知，到时间也开始加载场景
+  useEffect(() => {
+    if (!letter) return;
+    const { delayMs, unrollMs } = CONFIG.letter;
+    const t = window.setTimeout(onLetterSettled, delayMs + unrollMs + CONFIG.startup.letterTimeoutMs);
+    return () => window.clearTimeout(t);
+  }, [letter, onLetterSettled]);
+
+  useEffect(() => {
+    if (!sceneVisible) return;
+    const t = window.setTimeout(() => setGestureStarted(true), CONFIG.startup.gestureDelayMs);
+    return () => window.clearTimeout(t);
+  }, [sceneVisible]);
 
   return (
     <div style={{ width: '100vw', height: '100vh', backgroundColor: '#000', position: 'relative', overflow: 'hidden' }}>
-      <div style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0, zIndex: 1 }}>
-        <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows>
-          <Experience sceneState={sceneState} handMotion={handMotion} handActive={handActive} />
-        </Canvas>
+      <div
+        style={{
+          width: '100%', height: '100%', position: 'absolute', top: 0, left: 0, zIndex: 1,
+          opacity: sceneVisible ? 1 : 0,
+          transition: `opacity ${CONFIG.startup.sceneFadeMs}ms ease-out`
+        }}
+      >
+        {sceneStarted && (
+          <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows>
+            <Experience sceneState={sceneState} handMotion={handMotion} handActive={handActive} />
+            <SceneReady frames={CONFIG.startup.sceneReadyFrames} onReady={onSceneReady} />
+          </Canvas>
+        )}
       </div>
-      <GestureController onGesture={setSceneState} handMotion={handMotion} onHandActive={setHandActive} onStatus={setAiStatus} debugMode={debugMode} />
+      {gestureStarted && (
+        <GestureController onGesture={setSceneState} handMotion={handMotion} onHandActive={setHandActive} onStatus={setAiStatus} debugMode={debugMode} />
+      )}
 
       <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)} />
       <AiStatus status={aiStatus} />
-      {letter && <ScrollLetter letter={letter} />}
+      {letter && <ScrollLetter letter={letter} onSettled={onLetterSettled} />}
     </div>
   );
 }
