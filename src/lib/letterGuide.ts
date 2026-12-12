@@ -6,23 +6,36 @@ import type { LetterContent } from './letter';
 // 按钮的去向：letter 为左侧的信，features / devlog 为右侧卷轴
 export type LetterMenuAction = 'letter' | 'features' | 'devlog';
 export type PanelKind = Exclude<LetterMenuAction, 'letter'>;
-export type LetterMenuItem = { action: LetterMenuAction; label: string };
+// 卷轴末尾按钮的动作：前往某个卷轴，或 close 只收起当前卷轴
+export type LetterMenuItem = { action: LetterMenuAction | 'close'; label: string };
 
-// 每个卷轴最后一页的按钮：信通往两份说明；每份说明可以回到信，或前往另一份说明
+const CLOSE_ITEM: LetterMenuItem = { action: 'close', label: '点此关闭卷轴' };
+
+// 每个卷轴最后一页的按钮：信通往两份说明；每份说明可以回到信，或前往另一份说明；最后一个按钮都是关闭
 export const LETTER_MENUS: Record<LetterMenuAction, LetterMenuItem[]> = {
   letter: [
     { action: 'features', label: '点此查看圣诞树功能' },
-    { action: 'devlog', label: '点此了解开发日志' }
+    { action: 'devlog', label: '点此了解开发日志' },
+    CLOSE_ITEM
   ],
   features: [
     { action: 'letter', label: '点此回到信件' },
-    { action: 'devlog', label: '点此前往开发日志' }
+    { action: 'devlog', label: '点此前往开发日志' },
+    CLOSE_ITEM
   ],
   devlog: [
     { action: 'letter', label: '点此回到信件' },
-    { action: 'features', label: '点此前往圣诞树功能' }
+    { action: 'features', label: '点此前往圣诞树功能' },
+    CLOSE_ITEM
   ]
 };
+
+// 界面底部的快捷按钮：没有卷轴显示时，点击重新展开对应的卷轴
+export const SCROLL_SHORTCUTS: { action: LetterMenuAction; label: string }[] = [
+  { action: 'letter', label: '信件' },
+  { action: 'features', label: '圣诞树功能' },
+  { action: 'devlog', label: '开发日志' }
+];
 
 // 圣诞树功能：手势的种类或含义变化时，同步修改这里和 README 的手势控制说明
 const FEATURES: LetterContent = {

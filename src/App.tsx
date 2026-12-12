@@ -19,7 +19,7 @@ import { CONFIG } from './config';
 import { Experience } from './scene/Experience';
 import { SceneReady } from './scene/SceneReady';
 import type { HandMotion, SceneState } from './types';
-import { AiStatus, DebugButton } from './ui/Hud';
+import { AiStatus, DebugButton, ScrollShortcuts } from './ui/Hud';
 import { Fireworks } from './ui/Fireworks';
 import { ScrollLetter } from './ui/ScrollLetter';
 import { LETTER_MENUS, PANEL_CONTENT } from './lib/letterGuide';
@@ -50,8 +50,11 @@ export default function GrandTreeApp() {
   const onSceneReady = useCallback(() => setSceneVisible(true), []);
 
   // 当前显示的卷轴：letter 为左侧的信，features / devlog 为右侧卷轴，null 为都不显示。
-  // 点击卷轴末尾的按钮时先记下去向，等当前卷轴收起后再展开目标卷轴；点 × 关闭时没有去向，之后不再显示卷轴
+  // 点击卷轴末尾的按钮时先记下去向，等当前卷轴收起后再展开目标卷轴；
+  // 点 × 或"关闭卷轴"时没有去向，之后可以用底部的快捷按钮重新展开
   const [activeScroll, setActiveScroll] = useState<LetterMenuAction | null>('letter');
+  // 没有信时，信件卷轴视为不显示
+  const shownScroll = activeScroll === 'letter' && !letter ? null : activeScroll;
   const pendingScroll = useRef<LetterMenuAction | null>(null);
   const onMenuAction = useCallback((action: LetterMenuAction) => {
     pendingScroll.current = action;
@@ -100,12 +103,14 @@ export default function GrandTreeApp() {
       {/* 摄像头按钮和 AI 状态属于手势识别环节：等烟花放完、场景淡入、开始加载手势识别时才出现 */}
       {gestureStarted && (
         <>
-          <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)} />
+          <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)}>
+            {shownScroll === null && <ScrollShortcuts hasLetter={!!letter} onOpen={setActiveScroll} />}
+          </DebugButton>
           <AiStatus status={aiStatus} />
         </>
       )}
       {/* 同一时间只显示一个卷轴；每次切换都重新挂载，播放展开动画 */}
-      {letter && activeScroll === 'letter' && (
+      {letter && shownScroll === 'letter' && (
         <ScrollLetter
           letter={letter}
           menu={LETTER_MENUS.letter}
@@ -114,13 +119,14 @@ export default function GrandTreeApp() {
           onClosed={onScrollClosed}
         />
       )}
-      {letter && activeScroll !== null && activeScroll !== 'letter' && (
+      {/* 两份说明是应用自带的，没有信时也能从底部按钮打开 */}
+      {shownScroll !== null && shownScroll !== 'letter' && (
         <ScrollLetter
-          key={activeScroll}
-          letter={PANEL_CONTENT[activeScroll]}
+          key={shownScroll}
+          letter={PANEL_CONTENT[shownScroll]}
           side="right"
           variant="panel"
-          menu={LETTER_MENUS[activeScroll]}
+          menu={LETTER_MENUS[shownScroll]}
           onMenuAction={onMenuAction}
           onClosed={onScrollClosed}
         />

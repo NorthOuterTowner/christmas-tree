@@ -274,7 +274,7 @@ const Closing = ({ letter, measure }: { letter: LetterContent; measure?: boolean
 // 最后一页的按钮组。disabled 用于翻页动画中的那张纸和测量容器，避免被点击或被 Tab 选中
 const Menu = ({ items, onAction, disabled, measure }: {
   items: LetterMenuItem[];
-  onAction?: (a: LetterMenuAction) => void;
+  onAction?: (a: LetterMenuItem['action']) => void;
   disabled?: boolean;
   measure?: boolean;
 }) => (
@@ -299,7 +299,7 @@ const PageBody = ({ letter, blocks, menu, onAction, inert }: {
   letter: LetterContent;
   blocks: LetterBlock[];
   menu: LetterMenuItem[];
-  onAction?: (a: LetterMenuAction) => void;
+  onAction?: (a: LetterMenuItem['action']) => void;
   inert?: boolean;
 }) => (
   <>
@@ -377,10 +377,11 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
   const measureRef = useRef<HTMLDivElement>(null);
   // 按信纸的最大高度自动分页：内容放不下时接到下一页，不再出现滚动条
   const pages = useLetterPages(letter, measureRef, maxHeightVh, variant);
-  // 点击按钮：先通知 App 记下选择，再收起卷轴；App 在收起结束（onClosed）后展开目标卷轴
-  const onMenu = useCallback((action: LetterMenuAction) => {
+  // 点击按钮：先通知 App 记下选择，再收起卷轴；App 在收起结束（onClosed）后展开目标卷轴。
+  // "关闭卷轴"没有去向，只收起
+  const onMenu = useCallback((action: LetterMenuItem['action']) => {
     if (phase !== 'open') return;
-    onMenuAction?.(action);
+    if (action !== 'close') onMenuAction?.(action);
     close();
   }, [phase, onMenuAction, close]);
   const pageCount = pages?.length ?? 0;
