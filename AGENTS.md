@@ -50,6 +50,7 @@ src/
 ├─ hooks/
 │  ├─ usePhotos.ts             按清单加载照片，失败的跳过
 │  ├─ useLetter.ts             启动时读取卷轴信内容
+│  ├─ useLetterPages.ts        在隐藏容器中测量内容块高度，计算卷轴信的自动分页
 │  └─ useAudioUnlock.ts        首次点击或按键时解锁 AudioContext
 ├─ lib/
 │  ├─ assets.ts                读取文件夹清单、读取文本、识别回退的 index.html
@@ -59,6 +60,7 @@ src/
 │  ├─ messageCanvas.ts         在 Canvas 上绘制便签和语音条
 │  ├─ snowflakeTexture.ts      在 Canvas 上绘制六角雪花贴图
 │  ├─ letter.ts                读取并校验 public/letter.json（卷轴信内容）
+│  ├─ letterPages.ts           卷轴信的分页算法：内容块装页、过长段落二分拆开
 │  └─ parchment.ts             羊皮卷卷边的轮廓路径、卷边与信纸的相对位置
 └─ ui/
    ├─ Hud.tsx                  DEBUG 按钮、AI 状态文字

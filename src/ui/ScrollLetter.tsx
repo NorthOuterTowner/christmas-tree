@@ -11,14 +11,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AnimationEvent, CSSProperties } from 'react';
 import { CONFIG } from '../config';
+import { useLetterPages } from '../hooks/useLetterPages';
 import type { LetterContent } from '../lib/letter';
+import type { LetterBlock } from '../lib/letterPages';
 import { createRollShape, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
 
 type Phase = 'open' | 'closing' | 'closed';
 
-// 正在飞走 / 飞回的那一页。scrollTop 用于让飞走的纸保持翻页前的滚动位置
-type Flip = { kind: 'forward' | 'back'; page: number; scrollTop: number };
+// 正在飞走 / 飞回的那一页（分页后的页序号）
+type Flip = { kind: 'forward' | 'back'; page: number };
 
 // 羊皮纸滤镜。burn 为焦边向内渗透的宽度，rough 为毛边扭曲幅度，roughY 为滤镜区域上下额外留出的比例
 const PaperFilters = ({ id, seed, burn, rough, roughY }: { id: string; seed: number; burn: number; rough: number; roughY: number }) => (
@@ -246,35 +248,38 @@ const WaxSeal = () => (
   </svg>
 );
 
-// 一页信的内容。第一页的第一段首字下沉，最后一页带火漆印和落款
-const PageBody = ({ letter, index }: { letter: LetterContent; index: number }) => {
-  const { title, paragraphs } = letter.pages[index];
-  const isLast = index === letter.pages.length - 1;
-  return (
-    <>
-      {title && (
-        <>
-          <h2 className="scroll-letter__title">{title}</h2>
-          <Flourish />
-        </>
-      )}
-      {paragraphs.map((p, i) => (
-        <p key={i} className={index === 0 && i === 0 ? 'scroll-letter__text scroll-letter__text--initial' : 'scroll-letter__text'}>
-          {p}
-        </p>
-      ))}
-      {isLast && (
-        <div className="scroll-letter__closing">
-          <WaxSeal />
-          <div className="scroll-letter__sign">
-            {letter.signature && <p className="scroll-letter__signature">{letter.signature}</p>}
-            {letter.date && <p className="scroll-letter__date">{letter.date}</p>}
-          </div>
-        </div>
-      )}
-    </>
-  );
-};
+// 标题 + 花饰分隔线
+const Heading = ({ text, measureKey }: { text: string; measureKey?: string }) => (
+  <div className="scroll-letter__heading" data-measure={measureKey}>
+    <h2 className="scroll-letter__title">{text}</h2>
+    <Flourish />
+  </div>
+);
+
+// 火漆印 + 落款
+const Closing = ({ letter, measure }: { letter: LetterContent; measure?: boolean }) => (
+  <div className="scroll-letter__closing" data-measure={measure ? 'closing' : undefined}>
+    <WaxSeal />
+    <div className="scroll-letter__sign">
+      {letter.signature && <p className="scroll-letter__signature">{letter.signature}</p>}
+      {letter.date && <p className="scroll-letter__date">{letter.date}</p>}
+    </div>
+  </div>
+);
+
+// 分页后的一页：由标题、段落、落款几种内容块组成
+const PageBody = ({ letter, blocks }: { letter: LetterContent; blocks: LetterBlock[] }) => (
+  <>
+    {blocks.map((b, i) => {
+      if (b.kind === 'title') return <Heading key={i} text={b.text} />;
+      if (b.kind === 'closing') return <Closing key={i} letter={letter} />;
+      const cls = 'scroll-letter__text'
+        + (b.initial ? ' scroll-letter__text--initial' : '')
+        + (b.cont ? ' scroll-letter__text--cont' : '');
+      return <p key={i} className={cls}>{b.text}</p>;
+    })}
+  </>
+);
 
 // 翻页三角共用的羊皮纸色渐变：上亮下暗，与卷边的明暗一致
 const TriangleDefs = () => (
@@ -307,11 +312,13 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
   const [page, setPage] = useState(0);
   const [flip, setFlip] = useState<Flip | null>(null);
   const { delayMs, unrollMs, pageTurnMs, width, maxHeightVh, curl } = CONFIG.letter;
-  const pageCount = letter.pages.length;
   const title = letter.pages[0].title;
   const layout = getScrollLayout(width, curl);
   const contentRef = useRef<HTMLDivElement>(null);
-  const flipContentRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  // 按信纸的最大高度自动分页：内容放不下时接到下一页，不再出现滚动条
+  const pages = useLetterPages(letter, measureRef, maxHeightVh);
+  const pageCount = pages?.length ?? 0;
   // 信纸展开后的实际高度（所有页叠在同一格中，取最高的一页），信纸 SVG 和展开距离都按它计算。
   // 字体加载完成后高度可能变化，因此持续观察
   const [paperHeight, setPaperHeight] = useState<number | null>(null);
@@ -326,15 +333,11 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
     return () => observer.disconnect();
   }, []);
 
-  // 换页后回到顶部
-  useLayoutEffect(() => {
-    if (contentRef.current) contentRef.current.scrollTop = 0;
-  }, [page]);
+  // 窗口变小、页数变少时，当前页不超过最后一页
+  useEffect(() => {
+    if (pageCount > 0 && page > pageCount - 1) setPage(pageCount - 1);
+  }, [page, pageCount]);
 
-  // 飞走的纸保持翻页前的滚动位置，避免一抽走文字就跳动
-  useLayoutEffect(() => {
-    if (flip && flipContentRef.current) flipContentRef.current.scrollTop = flip.scrollTop;
-  }, [flip]);
 
   // 翻页：动画进行中忽略新的翻页
   const turn = useCallback((dir: 1 | -1) => {
@@ -343,11 +346,11 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
     if (target < 0 || target >= pageCount) return;
     if (dir > 0) {
       // 前进：底下立即换成下一页，飞走的纸显示当前页
-      setFlip({ kind: 'forward', page, scrollTop: contentRef.current?.scrollTop ?? 0 });
+      setFlip({ kind: 'forward', page });
       setPage(target);
     } else {
       // 回退：飞回的纸显示上一页，落定后再换页
-      setFlip({ kind: 'back', page: target, scrollTop: 0 });
+      setFlip({ kind: 'back', page: target });
     }
   }, [flip, phase, page, pageCount]);
 
@@ -395,7 +398,7 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
   const contentClass = hasPager ? 'scroll-letter__content has-pager' : 'scroll-letter__content';
 
   const classes = ['scroll-letter'];
-  if (paperHeight !== null) classes.push('is-ready');   // 量出高度后才开始展开动画
+  if (pages !== null && paperHeight !== null) classes.push('is-ready');   // 分好页、量出高度后才开始展开动画
   if (phase === 'closing') classes.push('is-closing');
 
   return (
@@ -411,21 +414,27 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
         <div ref={contentRef} className={contentClass}>
           {/* 所有页叠在同一格中，只显示当前页；容器高度因此等于最高的一页 */}
           <div className="scroll-letter__pages">
-            {letter.pages.map((_, i) => (
+            {pages?.map((blocks, i) => (
               <div key={i} className={i === page ? 'scroll-letter__page is-current' : 'scroll-letter__page'}>
-                <PageBody letter={letter} index={i} />
+                <PageBody letter={letter} blocks={blocks} />
               </div>
             ))}
           </div>
         </div>
       </div>
 
+      {/* 分页用的隐藏测量容器：与信纸同宽同样式，放着各页标题和落款，段落由 useLetterPages 临时插入测量 */}
+      <div ref={measureRef} className="scroll-letter__content scroll-letter__measure" aria-hidden="true">
+        {letter.pages.map((p, i) => p.title && <Heading key={i} text={p.title} measureKey={`title-${i}`} />)}
+        <Closing letter={letter} measure />
+      </div>
+
       {/* 正在被抽走 / 放回的那一页：位于信纸和卷边之间，从卷边下方滑出 */}
-      {flip && phase === 'open' && paperHeight !== null && paperHeight > 0 && (
+      {flip && pages?.[flip.page] && phase === 'open' && paperHeight !== null && paperHeight > 0 && (
         <div className={`scroll-letter__flip scroll-letter__flip--${flip.kind}`} onAnimationEnd={onFlipEnd} aria-hidden="true">
           <Sheet height={paperHeight} id="scroll-letter-flip" />
-          <div ref={flipContentRef} className={`${contentClass} scroll-letter__content--flip`}>
-            <PageBody letter={letter} index={flip.page} />
+          <div className={`${contentClass} scroll-letter__content--flip`}>
+            <PageBody letter={letter} blocks={pages[flip.page]} />
           </div>
         </div>
       )}

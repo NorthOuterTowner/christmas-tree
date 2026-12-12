@@ -42,15 +42,37 @@
   box-sizing: border-box;
   max-height: var(--letter-max-height);
   margin: 0 var(--letter-margin);
-  overflow-y: auto;
+  /* 内容已按最大高度分页，不滚动 */
+  overflow: hidden;
   /* 上下留出被卷边盖住的部分 */
   padding: 30px 30px 32px;
   font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'STSong', 'SimSun', 'Songti SC', serif;
   line-height: 1.85;
   /* 墨水微微洇开 */
   text-shadow: 0 0 0.6px rgba(59, 36, 18, 0.55);
-  scrollbar-width: thin;
-  scrollbar-color: rgba(110, 70, 25, 0.5) transparent;
+}
+
+/* 分页用的测量容器：与信纸内容同宽同样式，不可见、不限高 */
+.scroll-letter__measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--stage-width) - var(--letter-margin) * 2);
+  max-height: none;
+  overflow: visible;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 标题块、首字下沉段落自成格式化上下文，测量的高度包含花饰的外边距和下沉的首字 */
+.scroll-letter__heading,
+.scroll-letter__text--initial {
+  display: flow-root;
+}
+
+/* 从上一页接过来的半段：不缩进 */
+.scroll-letter__text--cont {
+  text-indent: 0;
 }
 
 .scroll-letter__title {
