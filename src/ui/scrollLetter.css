@@ -284,38 +284,30 @@
   opacity: 0.7;
 }
 
-/* ================= 翻页：纸面在两道卷边之间滚动 ================= */
-/* 纸带放在裁剪窗口里，位于卷边下方；高度为两页，上下排着两页内容。
-   前进：纸带从 0 上移一页，当前页卷进上端卷边，下一页从下端纸卷里放出来；
-   回退：纸带从上移一页的位置下移回 0，上一页从上端卷边里放出来，当前页卷回下端纸卷 */
-.scroll-letter__strip {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  left: 0;
-  width: var(--stage-width);
-  height: calc(var(--letter-height) * 2);
-  pointer-events: none;
+/* ================= 整卷纸与翻页 ================= */
+/* 整卷纸：一张 页数 × 页高 的长羊皮纸，各页内容依次排在上面，当前页对准两道卷边之间的窗口。
+   翻页时只改 transform，整卷纸上移 / 下移一页：当前页卷进上端卷边，下一页从下端纸卷里放出来（回退相反） */
+.scroll-letter__paper {
+  position: relative;
+  transition: transform var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1);
   will-change: transform;
 }
 
-.scroll-letter__content--strip {
+.scroll-letter__content--page {
   height: var(--letter-height);
 }
-.scroll-letter__strip-page {
+.scroll-letter__page-body {
   height: 100%;
 }
 
-.scroll-letter__strip--forward {
-  animation: scroll-letter-wind-forward var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1) forwards;
-}
-.scroll-letter__strip--back {
-  animation: scroll-letter-wind-back var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1) forwards;
-}
-
-/* 纸带滚动期间，底下静止的那页隐藏 */
-.scroll-letter__sheet-inner.is-winding {
-  opacity: 0;
+/* 测量信纸高度用：所有页叠在同一格中，不可见 */
+.scroll-letter__height-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--stage-width) - var(--letter-margin) * 2);
+  visibility: hidden;
+  pointer-events: none;
 }
 /* ================= 卷边 ================= */
 .scroll-letter__roll {
@@ -471,16 +463,6 @@
   to { opacity: 0; }
 }
 
-/* 纸带滚动一页的高度 */
-@keyframes scroll-letter-wind-forward {
-  from { transform: translateY(0); }
-  to { transform: translateY(calc(-1 * var(--letter-height))); }
-}
-@keyframes scroll-letter-wind-back {
-  from { transform: translateY(calc(-1 * var(--letter-height))); }
-  to { transform: translateY(0); }
-}
-
 /* 外层与内层的平移量相同、方向相反，缓动和时长一致，信纸在屏幕上始终不动 */
 @keyframes scroll-letter-reveal {
   from { transform: translateY(calc(-1 * var(--letter-height))); }
@@ -509,9 +491,12 @@
   .scroll-letter.is-ready .scroll-letter__sheet-inner,
   .scroll-letter.is-closing .scroll-letter__sheet-inner,
   .scroll-letter.is-closing .scroll-letter__sheet-wrap,
-  .scroll-letter.is-ready .scroll-letter__pager,
-  .scroll-letter__strip {
+  .scroll-letter.is-ready .scroll-letter__pager {
     animation-duration: 1ms;
     animation-delay: 0ms;
+  }
+  /* 翻页用的是 transition，单独缩短 */
+  .scroll-letter__paper {
+    transition-duration: 1ms;
   }
 }
