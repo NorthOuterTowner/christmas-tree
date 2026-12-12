@@ -97,8 +97,13 @@ export default function GrandTreeApp() {
         <GestureController onGesture={setSceneState} handMotion={handMotion} onHandActive={setHandActive} onStatus={setAiStatus} debugMode={debugMode} />
       )}
 
-      <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)} />
-      <AiStatus status={aiStatus} />
+      {/* 摄像头按钮和 AI 状态属于手势识别环节：等烟花放完、场景淡入、开始加载手势识别时才出现 */}
+      {gestureStarted && (
+        <>
+          <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)} />
+          <AiStatus status={aiStatus} />
+        </>
+      )}
       {/* 同一时间只显示一个卷轴；每次切换都重新挂载，播放展开动画 */}
       {letter && activeScroll === 'letter' && (
         <ScrollLetter
