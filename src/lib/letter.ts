@@ -2,14 +2,29 @@
 // 文件不存在、不是合法 JSON 或没有正文时返回 null，此时不显示卷轴信
 import { isHtmlContentType, looksLikeHtml } from './assets';
 
+export interface LetterPage {
+  title?: string;        // 本页标题，居中显示
+  paragraphs: string[];  // 本页正文，每项一段，至少一段
+}
+
 export interface LetterContent {
-  title?: string;        // 标题，居中显示
-  paragraphs: string[];  // 正文，每项一段，至少一段
+  pages: LetterPage[];   // 至少一页；署名和日期显示在最后一页
   signature?: string;    // 署名，右对齐
   date?: string;         // 日期，显示在署名下方
 }
 
 const optionalText = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+// 解析一页；没有正文的页返回 null
+const parsePage = (v: unknown): LetterPage | null => {
+  if (typeof v !== 'object' || v === null) return null;
+  const raw = v as Record<string, unknown>;
+  const paragraphs = Array.isArray(raw.paragraphs)
+    ? raw.paragraphs.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map(p => p.trim())
+    : [];
+  if (paragraphs.length === 0) return null;
+  return { title: optionalText(raw.title), paragraphs };
+};
 
 export const loadLetter = async (url: string): Promise<LetterContent | null> => {
   try {
@@ -21,13 +36,12 @@ export const loadLetter = async (url: string): Promise<LetterContent | null> => 
     const data: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
     if (typeof data !== 'object' || data === null) return null;
     const raw = data as Record<string, unknown>;
-    const paragraphs = Array.isArray(raw.paragraphs)
-      ? raw.paragraphs.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map(p => p.trim())
-      : [];
-    if (paragraphs.length === 0) return null;
+    // 多页写在 pages 中；也可以省略 pages，把 title 和 paragraphs 直接写在顶层，作为只有一页的信
+    const pages = (Array.isArray(raw.pages) ? raw.pages.map(parsePage) : [parsePage(raw)])
+      .filter((p): p is LetterPage => p !== null);
+    if (pages.length === 0) return null;
     return {
-      title: optionalText(raw.title),
-      paragraphs,
+      pages,
       signature: optionalText(raw.signature),
       date: optionalText(raw.date)
     };

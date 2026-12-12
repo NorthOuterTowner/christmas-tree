@@ -86,6 +86,7 @@ export interface ScrollLayout {
   bottomSvgHeight: number;
   bottomTop: number;      // 未展开时下端纸卷 SVG 的位置
   bottomBelow: number;    // 下端纸卷超出信纸边缘的部分
+  rollAboveEdge: number;  // 下端纸卷盖住信纸底部的高度
 }
 
 export const getScrollLayout = (
@@ -106,6 +107,7 @@ export const getScrollLayout = (
     bottomY0,
     bottomSvgHeight,
     bottomTop: sheetTop - bottomY0 - rollAboveEdge,
-    bottomBelow: bottomSvgHeight - bottomY0 - rollAboveEdge
+    bottomBelow: bottomSvgHeight - bottomY0 - rollAboveEdge,
+    rollAboveEdge
   };
 };

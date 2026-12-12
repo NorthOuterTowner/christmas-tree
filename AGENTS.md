@@ -96,7 +96,7 @@ scripts/package.ps1            一键打包脚本
 | 支持的文件后缀（照片、便签、语音） | `vite.config.ts` 的 `MEDIA_MANIFESTS` |
 | 更换环境贴图 | `src/config.ts` 的 `ENVIRONMENT_HDR`，同时修改 `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
 | 界面按钮和状态文字 | `src/ui/Hud.tsx` |
-| 卷轴信的外观、展开动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter` |
+| 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。翻页时飞走 / 飞回的纸是 `scroll-letter__flip`，层级在信纸和卷边之间 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
 | 打包流程 | `scripts/package.ps1` |

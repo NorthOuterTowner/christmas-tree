@@ -75,11 +75,28 @@
   text-indent: 2em;
 }
 
-/* 首字下沉，深红色，像手抄本 */
-.scroll-letter__text:first-of-type {
+/* 多页时底部留出翻页按钮的位置 */
+.scroll-letter__content.has-pager {
+  padding-bottom: 58px;
+}
+
+/* 所有页叠在同一格中，只显示当前页 */
+.scroll-letter__pages {
+  display: grid;
+}
+.scroll-letter__page {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.scroll-letter__page.is-current {
+  visibility: visible;
+}
+
+/* 首字下沉（只在第一页的第一段），深红色，像手抄本 */
+.scroll-letter__text--initial {
   text-indent: 0;
 }
-.scroll-letter__text:first-of-type::first-letter {
+.scroll-letter__text--initial::first-letter {
   float: left;
   margin: 4px 8px 0 0;
   font-size: 46px;
@@ -123,10 +140,53 @@
   opacity: 0.7;
 }
 
+/* ================= 翻页时被抽走 / 放回的那一页 ================= */
+/* 层级在信纸之上、卷边之下，看起来是从两道卷边之间抽出来的 */
+.scroll-letter__flip {
+  position: absolute;
+  z-index: 2;
+  top: var(--sheet-top);
+  left: 0;
+  width: var(--stage-width);
+  height: var(--letter-height);
+  pointer-events: none;
+  transform-origin: 30% 100%;
+  will-change: transform, opacity;
+}
+
+/* 纸被拿起后投下的阴影：单独一层，只改透明度，纸平放时没有阴影 */
+.scroll-letter__flip::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: calc(var(--letter-margin) + 4px);
+  right: calc(var(--letter-margin) + 4px);
+  box-shadow: -10px 12px 18px rgba(30, 15, 3, 0.55);
+  opacity: 0;
+}
+
+.scroll-letter__content--flip {
+  height: var(--letter-height);
+}
+
+.scroll-letter__flip--forward {
+  animation: scroll-letter-take var(--page-turn) cubic-bezier(0.45, 0, 0.7, 0.45) forwards;
+}
+.scroll-letter__flip--forward::before {
+  animation: scroll-letter-shadow-in var(--page-turn) ease-out forwards;
+}
+.scroll-letter__flip--back {
+  animation: scroll-letter-return var(--page-turn) cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
+}
+.scroll-letter__flip--back::before {
+  animation: scroll-letter-shadow-out var(--page-turn) ease-in forwards;
+}
+
 /* ================= 卷边 ================= */
 .scroll-letter__roll {
   position: absolute;
-  z-index: 2;
+  z-index: 3;
   left: 0;
   display: block;
   overflow: visible;
@@ -143,7 +203,7 @@
 /* ---------- 关闭按钮：上端卷边右侧，墨线画的小圆圈 ---------- */
 .scroll-letter__close {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   top: var(--close-top);
   right: calc(var(--letter-margin) + 14px);
   width: 20px;
@@ -171,6 +231,82 @@
   outline-offset: 2px;
 }
 
+/* ---------- 翻页按钮：信纸右下角，墨色三角 + 页码 ---------- */
+.scroll-letter__pager {
+  position: absolute;
+  z-index: 4;
+  right: calc(var(--letter-margin) + 18px);
+  bottom: var(--pager-bottom);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #5a3315;
+  opacity: 0;
+}
+/* 信纸快展开完时再出现，收起时先消失 */
+.scroll-letter.is-ready .scroll-letter__pager {
+  animation: scroll-letter-appear 400ms ease-out calc(var(--letter-delay) + var(--letter-unroll) * 0.7) forwards;
+}
+.scroll-letter.is-closing .scroll-letter__pager {
+  animation: scroll-letter-vanish 150ms ease-in forwards;
+}
+
+.scroll-letter__page-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: color 0.2s, transform 0.2s, opacity 0.2s;
+}
+.scroll-letter__pager-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.scroll-letter__page-btn svg {
+  width: 15px;
+  height: 15px;
+  /* 轻微的投影，让三角略微凸出纸面 */
+  filter: drop-shadow(0.5px 1px 0.8px rgba(60, 34, 8, 0.45));
+  transition: filter 0.2s;
+}
+.scroll-letter__page-btn:hover:not(:disabled) {
+  border: none;
+  transform: scale(1.18);
+}
+.scroll-letter__page-btn:hover:not(:disabled) svg {
+  filter: brightness(1.08) drop-shadow(0.5px 1.5px 1.2px rgba(60, 34, 8, 0.55));
+}
+.scroll-letter__page-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+/* 覆盖 index.css 中按钮的全局 focus 样式：鼠标点击后不显示外框，键盘操作时才显示 */
+.scroll-letter__page-btn:focus:not(:focus-visible) {
+  outline: none;
+}
+.scroll-letter__page-btn:focus-visible {
+  outline: 2px solid #8b1a1a;
+  outline-offset: 1px;
+}
+
+.scroll-letter__page-no {
+  min-width: 2.8em;
+  font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  font-size: 13px;
+  font-style: italic;
+  text-align: center;
+  user-select: none;
+}
+
 /* ================= 动画 ================= */
 /* 信纸露出的边缘和下端纸卷用同样的时长和缓动，纸卷始终压在边缘上 */
 .scroll-letter.is-ready .scroll-letter__sheet-wrap {
@@ -189,6 +325,39 @@
 @keyframes scroll-letter-appear {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes scroll-letter-vanish {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* 前进：先把纸往左上方轻轻拎起，再整张向左抽走、淡出 */
+@keyframes scroll-letter-take {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  22% { transform: translate(-14px, -5px) rotate(-1.5deg); opacity: 1; }
+  65% { opacity: 1; }
+  100% { transform: translate(-115%, 36px) rotate(-11deg); opacity: 0; }
+}
+
+/* 回退：上一页从左侧滑回，最后轻轻落下、放平 */
+@keyframes scroll-letter-return {
+  0% { transform: translate(-115%, 36px) rotate(-11deg); opacity: 0; }
+  35% { opacity: 1; }
+  78% { transform: translate(-14px, -5px) rotate(-1.5deg); opacity: 1; }
+  100% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+}
+
+@keyframes scroll-letter-shadow-in {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 1; }
+}
+
+@keyframes scroll-letter-shadow-out {
+  0% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 @keyframes scroll-letter-reveal {
@@ -217,7 +386,10 @@
   .scroll-letter.is-ready .scroll-letter__sheet-wrap,
   .scroll-letter.is-ready .scroll-letter__roll--bottom,
   .scroll-letter.is-closing .scroll-letter__sheet-wrap,
-  .scroll-letter.is-closing .scroll-letter__roll--bottom {
+  .scroll-letter.is-closing .scroll-letter__roll--bottom,
+  .scroll-letter.is-ready .scroll-letter__pager,
+  .scroll-letter__flip,
+  .scroll-letter__flip::before {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }

@@ -4,14 +4,21 @@
 //   起伏（噪声高度图打光）→ 斑驳 → 霉斑 → 不规则的焦边，再整体做一次位移扭曲得到毛边
 // 卷边没有木轴和端盖，是羊皮纸自己卷成的：轮廓有起伏，外层纸边横贯卷边，两端露出几道错开的纸层
 // 展开动画：信纸用 clip-path 从上往下露出，下端纸卷同步向下平移；SVG 本身不变，滤镜只计算一次
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+//
+// 多页：右下角的 ◀ ▶（或方向键）翻页。信纸高度按最高的一页计算，翻页时卷轴大小不变
+//   前进：当前页的一张纸从卷边之间被抽走（向左滑出、淡出），下面露出下一页
+//   回退：上一页的纸从左侧滑回，盖在当前页上，落定后成为当前页
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { AnimationEvent, CSSProperties } from 'react';
 import { CONFIG } from '../config';
 import type { LetterContent } from '../lib/letter';
 import { createRollShape, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
 
 type Phase = 'open' | 'closing' | 'closed';
+
+// 正在飞走 / 飞回的那一页。scrollTop 用于让飞走的纸保持翻页前的滚动位置
+type Flip = { kind: 'forward' | 'back'; page: number; scrollTop: number };
 
 // 羊皮纸滤镜。burn 为焦边向内渗透的宽度，rough 为毛边扭曲幅度，roughY 为滤镜区域上下额外留出的比例
 const PaperFilters = ({ id, seed, burn, rough, roughY }: { id: string; seed: number; burn: number; rough: number; roughY: number }) => (
@@ -152,11 +159,11 @@ const Roll = ({ kind, seed }: { kind: 'top' | 'bottom'; seed: number }) => {
   );
 };
 
-// 平铺的信纸，高度与信的内容一致
-const Sheet = ({ height }: { height: number }) => {
+// 平铺的信纸，高度与信的内容一致。翻页时飞走 / 飞回的那张纸用同样的种子，看起来是同一张纸；
+// id 不同，避免两份滤镜定义重名
+const Sheet = ({ height, id }: { height: number; id: string }) => {
   const { width, curl, paperColor } = CONFIG.letter;
   const svgW = width + curl.margin * 2;
-  const id = 'scroll-letter-sheet';
   return (
     <svg
       className="scroll-letter__sheet"
@@ -239,13 +246,74 @@ const WaxSeal = () => (
   </svg>
 );
 
+// 一页信的内容。第一页的第一段首字下沉，最后一页带火漆印和落款
+const PageBody = ({ letter, index }: { letter: LetterContent; index: number }) => {
+  const { title, paragraphs } = letter.pages[index];
+  const isLast = index === letter.pages.length - 1;
+  return (
+    <>
+      {title && (
+        <>
+          <h2 className="scroll-letter__title">{title}</h2>
+          <Flourish />
+        </>
+      )}
+      {paragraphs.map((p, i) => (
+        <p key={i} className={index === 0 && i === 0 ? 'scroll-letter__text scroll-letter__text--initial' : 'scroll-letter__text'}>
+          {p}
+        </p>
+      ))}
+      {isLast && (
+        <div className="scroll-letter__closing">
+          <WaxSeal />
+          <div className="scroll-letter__sign">
+            {letter.signature && <p className="scroll-letter__signature">{letter.signature}</p>}
+            {letter.date && <p className="scroll-letter__date">{letter.date}</p>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+// 翻页三角共用的羊皮纸色渐变：上亮下暗，与卷边的明暗一致
+const TriangleDefs = () => (
+  <svg className="scroll-letter__pager-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="scroll-letter-tri" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#fbefcb" />
+        <stop offset="0.45" stopColor="#e6cb8f" />
+        <stop offset="1" stopColor="#b88f4e" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+// 翻页按钮里的三角：羊皮纸色填充，深褐色细描边，否则在纸面上看不清
+const Triangle = ({ dir }: { dir: 'left' | 'right' }) => (
+  <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+    <path
+      d={dir === 'left' ? 'M8.8 1.4 L2.2 6 L8.8 10.6 Z' : 'M3.2 1.4 L9.8 6 L3.2 10.6 Z'}
+      fill="url(#scroll-letter-tri)"
+      stroke="#7a5426"
+      strokeWidth={0.8}
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
   const [phase, setPhase] = useState<Phase>('open');
-  const { delayMs, unrollMs, width, maxHeightVh, curl } = CONFIG.letter;
-  const { title, paragraphs, signature, date } = letter;
+  const [page, setPage] = useState(0);
+  const [flip, setFlip] = useState<Flip | null>(null);
+  const { delayMs, unrollMs, pageTurnMs, width, maxHeightVh, curl } = CONFIG.letter;
+  const pageCount = letter.pages.length;
+  const title = letter.pages[0].title;
   const layout = getScrollLayout(width, curl);
   const contentRef = useRef<HTMLDivElement>(null);
-  // 信纸展开后的实际高度，信纸 SVG 和展开距离都按它计算。字体加载完成后高度可能变化，因此持续观察
+  const flipContentRef = useRef<HTMLDivElement>(null);
+  // 信纸展开后的实际高度（所有页叠在同一格中，取最高的一页），信纸 SVG 和展开距离都按它计算。
+  // 字体加载完成后高度可能变化，因此持续观察
   const [paperHeight, setPaperHeight] = useState<number | null>(null);
 
   useLayoutEffect(() => {
@@ -258,19 +326,55 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
     return () => observer.disconnect();
   }, []);
 
-  // Esc 收起
+  // 换页后回到顶部
+  useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [page]);
+
+  // 飞走的纸保持翻页前的滚动位置，避免一抽走文字就跳动
+  useLayoutEffect(() => {
+    if (flip && flipContentRef.current) flipContentRef.current.scrollTop = flip.scrollTop;
+  }, [flip]);
+
+  // 翻页：动画进行中忽略新的翻页
+  const turn = useCallback((dir: 1 | -1) => {
+    if (flip || phase !== 'open') return;
+    const target = page + dir;
+    if (target < 0 || target >= pageCount) return;
+    if (dir > 0) {
+      // 前进：底下立即换成下一页，飞走的纸显示当前页
+      setFlip({ kind: 'forward', page, scrollTop: contentRef.current?.scrollTop ?? 0 });
+      setPage(target);
+    } else {
+      // 回退：飞回的纸显示上一页，落定后再换页
+      setFlip({ kind: 'back', page: target, scrollTop: 0 });
+    }
+  }, [flip, phase, page, pageCount]);
+
+  const onFlipEnd = (e: AnimationEvent<HTMLDivElement>) => {
+    // 只响应纸张本身的移动动画（阴影的动画也会冒泡到这里）
+    if (e.target !== e.currentTarget || !flip) return;
+    if (e.animationName !== 'scroll-letter-take' && e.animationName !== 'scroll-letter-return') return;
+    if (flip.kind === 'back') setPage(flip.page);
+    setFlip(null);
+  };
+
+  // Esc 收起，← → 翻页
   useEffect(() => {
     if (phase !== 'open') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setPhase('closing');
+      else if (e.key === 'ArrowLeft') turn(-1);
+      else if (e.key === 'ArrowRight') turn(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase]);
+  }, [phase, turn]);
 
   if (phase === 'closed') return null;
 
   const h = paperHeight ?? 0;
+  const hasPager = pageCount > 1;
   // 时间与尺寸通过 CSS 变量传给样式表
   const vars = {
     '--letter-delay': `${delayMs}ms`,
@@ -283,8 +387,12 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
     '--stage-height': `${layout.sheetTop + h + layout.bottomBelow}px`,
     '--sheet-top': `${layout.sheetTop}px`,
     '--bottom-top': `${layout.bottomTop}px`,
-    '--close-top': `${layout.topY0 + curl.top / 2}px`
+    '--close-top': `${layout.topY0 + curl.top / 2}px`,
+    // 翻页按钮放在下端纸卷和它的阴影之上
+    '--pager-bottom': `${layout.bottomBelow + layout.rollAboveEdge + curl.shadow * 0.6}px`,
+    '--page-turn': `${pageTurnMs}ms`
   } as CSSProperties;
+  const contentClass = hasPager ? 'scroll-letter__content has-pager' : 'scroll-letter__content';
 
   const classes = ['scroll-letter'];
   if (paperHeight !== null) classes.push('is-ready');   // 量出高度后才开始展开动画
@@ -299,26 +407,28 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
           if (e.target === e.currentTarget && phase === 'closing') setPhase('closed');
         }}
       >
-        {paperHeight !== null && paperHeight > 0 && <Sheet height={paperHeight} />}
-        <div ref={contentRef} className="scroll-letter__content">
-          {title && (
-            <>
-              <h2 className="scroll-letter__title">{title}</h2>
-              <Flourish />
-            </>
-          )}
-          {paragraphs.map((p, i) => (
-            <p key={i} className="scroll-letter__text">{p}</p>
-          ))}
-          <div className="scroll-letter__closing">
-            <WaxSeal />
-            <div className="scroll-letter__sign">
-              {signature && <p className="scroll-letter__signature">{signature}</p>}
-              {date && <p className="scroll-letter__date">{date}</p>}
-            </div>
+        {paperHeight !== null && paperHeight > 0 && <Sheet height={paperHeight} id="scroll-letter-sheet" />}
+        <div ref={contentRef} className={contentClass}>
+          {/* 所有页叠在同一格中，只显示当前页；容器高度因此等于最高的一页 */}
+          <div className="scroll-letter__pages">
+            {letter.pages.map((_, i) => (
+              <div key={i} className={i === page ? 'scroll-letter__page is-current' : 'scroll-letter__page'}>
+                <PageBody letter={letter} index={i} />
+              </div>
+            ))}
           </div>
         </div>
       </div>
+
+      {/* 正在被抽走 / 放回的那一页：位于信纸和卷边之间，从卷边下方滑出 */}
+      {flip && phase === 'open' && paperHeight !== null && paperHeight > 0 && (
+        <div className={`scroll-letter__flip scroll-letter__flip--${flip.kind}`} onAnimationEnd={onFlipEnd} aria-hidden="true">
+          <Sheet height={paperHeight} id="scroll-letter-flip" />
+          <div ref={flipContentRef} className={`${contentClass} scroll-letter__content--flip`}>
+            <PageBody letter={letter} index={flip.page} />
+          </div>
+        </div>
+      )}
 
       <Roll kind="top" seed={17} />
       <Roll kind="bottom" seed={42} />
@@ -326,6 +436,27 @@ export const ScrollLetter = ({ letter }: { letter: LetterContent }) => {
       <button type="button" className="scroll-letter__close" onClick={() => setPhase('closing')} aria-label="关闭信件">
         ×
       </button>
+
+      {hasPager && (
+        <nav className="scroll-letter__pager" aria-label="翻页">
+          <TriangleDefs />
+          <button type="button" className="scroll-letter__page-btn" onClick={() => turn(-1)} disabled={page === 0} aria-label="上一页">
+            <Triangle dir="left" />
+          </button>
+          <span className="scroll-letter__page-no" aria-live="polite">
+            {page + 1} / {pageCount}
+          </span>
+          <button
+            type="button"
+            className="scroll-letter__page-btn"
+            onClick={() => turn(1)}
+            disabled={page === pageCount - 1}
+            aria-label="下一页"
+          >
+            <Triangle dir="right" />
+          </button>
+        </nav>
+      )}
     </aside>
   );
 };
