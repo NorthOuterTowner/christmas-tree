@@ -101,7 +101,7 @@ scripts/package.ps1            一键打包脚本
 | 支持的文件后缀（照片、便签、语音） | `vite.config.ts` 的 `MEDIA_MANIFESTS` |
 | 更换环境贴图 | `src/config.ts` 的 `ENVIRONMENT_HDR`，同时修改 `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
 | 界面按钮和状态文字 | `src/ui/Hud.tsx` |
-| 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。翻页时飞走 / 飞回的纸是 `scroll-letter__flip`，层级在信纸和卷边之间 |
+| 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。展开 / 收起时 `scroll-letter__sheet-wrap` 带着裁剪窗口和下端纸卷一起平移，内层反向平移使信纸不动；翻页时两道卷边不动，`scroll-letter__strip`（两页高的纸带）在裁剪窗口内上下滚动一页 |
 | 信末尾的按钮、右侧卷轴（功能说明、开发日志） | 按钮文字和内容在 `src/lib/letterGuide.ts`；各卷轴末尾的按钮在 `LETTER_MENUS`；切换流程在 `src/App.tsx` 的 `activeScroll`（当前卷轴收起后再挂载目标卷轴，右侧卷轴为 `side="right" variant="panel"`）。新增提交后在 `DEVLOG` 末尾追加一行 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
 | 开场烟花（数量、颜色、时长、位置范围） | `src/config.ts` 的 `CONFIG.fireworks`；随机编排在 `src/lib/fireworks.ts`，绘制在 `src/ui/Fireworks.tsx` 与 `src/ui/fireworks.css`。动画同样只能改 `transform` / `opacity` |

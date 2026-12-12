@@ -8,8 +8,9 @@
 // 不受主线程繁忙影响；SVG 本身不变，滤镜只计算一次
 //
 // 多页：右下角的 ◀ ▶（或方向键）翻页。信纸高度按最高的一页计算，翻页时卷轴大小不变
-//   前进：当前页的一张纸从卷边之间被抽走（向左滑出、淡出），下面露出下一页
-//   回退：上一页的纸从左侧滑回，盖在当前页上，落定后成为当前页
+//   两道卷边不动，纸面在两者之间滚动一页的高度：
+//   前进：纸面上移，当前页卷进上端卷边，下一页从下端纸卷里放出来
+//   回退：纸面下移，上一页从上端卷边里放出来，当前页卷回下端纸卷
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AnimationEvent, CSSProperties } from 'react';
 import { CONFIG } from '../config';
@@ -23,8 +24,8 @@ import './scrollLetter.css';
 
 type Phase = 'open' | 'closing' | 'closed';
 
-// 正在飞走 / 飞回的那一页（分页后的页序号）
-type Flip = { kind: 'forward' | 'back'; page: number };
+// 正在进行的翻页：from 为当前页，to 为目标页（分页后的页序号）
+type Flip = { kind: 'forward' | 'back'; from: number; to: number };
 
 // 羊皮纸滤镜。burn 为焦边向内渗透的宽度，rough 为毛边扭曲幅度，roughY 为滤镜区域上下额外留出的比例
 const PaperFilters = ({ id, seed, burn, rough, roughY }: { id: string; seed: number; burn: number; rough: number; roughY: number }) => (
@@ -412,21 +413,14 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
     if (flip || phase !== 'open') return;
     const target = page + dir;
     if (target < 0 || target >= pageCount) return;
-    if (dir > 0) {
-      // 前进：底下立即换成下一页，飞走的纸显示当前页
-      setFlip({ kind: 'forward', page });
-      setPage(target);
-    } else {
-      // 回退：飞回的纸显示上一页，落定后再换页
-      setFlip({ kind: 'back', page: target });
-    }
+    // 卷轴翻页：两道卷边不动，纸面在两者之间滚动，换页在动画结束时进行
+    setFlip({ kind: dir > 0 ? 'forward' : 'back', from: page, to: target });
   }, [flip, phase, page, pageCount]);
 
   const onFlipEnd = (e: AnimationEvent<HTMLDivElement>) => {
-    // 只响应纸张本身的移动动画（阴影的动画也会冒泡到这里）
     if (e.target !== e.currentTarget || !flip) return;
-    if (e.animationName !== 'scroll-letter-take' && e.animationName !== 'scroll-letter-return') return;
-    if (flip.kind === 'back') setPage(flip.page);
+    if (e.animationName !== 'scroll-letter-wind-forward' && e.animationName !== 'scroll-letter-wind-back') return;
+    setPage(flip.to);
     setFlip(null);
   };
 
@@ -481,7 +475,8 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
         }}
       >
         <div className="scroll-letter__sheet-clip">
-        <div className="scroll-letter__sheet-inner">
+        {/* 翻页时由上面的纸带盖住，这里只把透明度降为 0（不用 visibility，避免滤镜重新绘制） */}
+        <div className={flip ? 'scroll-letter__sheet-inner is-winding' : 'scroll-letter__sheet-inner'}>
         {paperHeight !== null && paperHeight > 0 && <Sheet height={paperHeight} id="scroll-letter-sheet" />}
         <div ref={contentRef} className={contentClass}>
           {/* 所有页叠在同一格中，只显示当前页；容器高度因此等于最高的一页 */}
@@ -500,19 +495,22 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
           </div>
         </div>
         </div>
-        </div>
 
-        {/* 正在被抽走 / 放回的那一页：位于信纸和卷边之间，从卷边下方滑出 */}
-        {flip && pages?.[flip.page] && phase === 'open' && paperHeight !== null && paperHeight > 0 && (
-          <div className={`scroll-letter__flip scroll-letter__flip--${flip.kind}`} onAnimationEnd={onFlipEnd} aria-hidden="true">
-            <Sheet height={paperHeight} id="scroll-letter-flip" />
-            <div className={`${contentClass} scroll-letter__content--flip`}>
-              <div className={isMenuPage(pages[flip.page]) ? 'scroll-letter__flip-page scroll-letter__page--menu' : 'scroll-letter__flip-page'}>
-                <PageBody letter={letter} blocks={pages[flip.page]} menu={menu} inert />
+        {/* 翻页时滚动的纸带：一张两页高的纸，上下排着两页内容（前进为当前页 + 下一页，回退为上一页 + 当前页）。
+            在两道卷边之间整体上移 / 下移一页的高度，像卷轴一边收进上卷、一边从下卷放出 */}
+        {flip && pages?.[flip.from] && pages[flip.to] && phase === 'open' && paperHeight !== null && paperHeight > 0 && (
+          <div className={`scroll-letter__strip scroll-letter__strip--${flip.kind}`} onAnimationEnd={onFlipEnd} aria-hidden="true">
+            <Sheet height={paperHeight * 2} id="scroll-letter-strip" />
+            {(flip.kind === 'forward' ? [flip.from, flip.to] : [flip.to, flip.from]).map(p => (
+              <div key={p} className={`${contentClass} scroll-letter__content--strip`}>
+                <div className={isMenuPage(pages[p]) ? 'scroll-letter__strip-page scroll-letter__page--menu' : 'scroll-letter__strip-page'}>
+                  <PageBody letter={letter} blocks={pages[p]} menu={menu} inert />
+                </div>
               </div>
-            </div>
+            ))}
           </div>
         )}
+        </div>
 
         {/* 下端纸卷和信纸露出的边缘由同一个 transform 驱动 */}
         <Roll kind="bottom" seed={42} />

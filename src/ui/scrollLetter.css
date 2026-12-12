@@ -135,9 +135,7 @@
   flex-direction: column;
   justify-content: center;
 }
-.scroll-letter__flip-page {
-  height: 100%;
-}
+
 
 .scroll-letter__menu {
   display: flex;
@@ -286,50 +284,39 @@
   opacity: 0.7;
 }
 
-/* ================= 翻页时被抽走 / 放回的那一页 ================= */
-/* 层级在信纸之上、卷边之下，看起来是从两道卷边之间抽出来的 */
-/* 放在 sheet-wrap 里（与信纸、下端纸卷同一层叠上下文），翻页只在完全展开后发生，此时外层位移为 0 */
-.scroll-letter__flip {
+/* ================= 翻页：纸面在两道卷边之间滚动 ================= */
+/* 纸带放在裁剪窗口里，位于卷边下方；高度为两页，上下排着两页内容。
+   前进：纸带从 0 上移一页，当前页卷进上端卷边，下一页从下端纸卷里放出来；
+   回退：纸带从上移一页的位置下移回 0，上一页从上端卷边里放出来，当前页卷回下端纸卷 */
+.scroll-letter__strip {
   position: absolute;
   z-index: 2;
   top: 0;
   left: 0;
   width: var(--stage-width);
-  height: var(--letter-height);
+  height: calc(var(--letter-height) * 2);
   pointer-events: none;
-  transform-origin: 30% 100%;
-  will-change: transform, opacity;
+  will-change: transform;
 }
 
-/* 纸被拿起后投下的阴影：单独一层，只改透明度，纸平放时没有阴影 */
-.scroll-letter__flip::before {
-  content: '';
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: calc(var(--letter-margin) + 4px);
-  right: calc(var(--letter-margin) + 4px);
-  box-shadow: -10px 12px 18px rgba(30, 15, 3, 0.55);
+.scroll-letter__content--strip {
+  height: var(--letter-height);
+}
+.scroll-letter__strip-page {
+  height: 100%;
+}
+
+.scroll-letter__strip--forward {
+  animation: scroll-letter-wind-forward var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1) forwards;
+}
+.scroll-letter__strip--back {
+  animation: scroll-letter-wind-back var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1) forwards;
+}
+
+/* 纸带滚动期间，底下静止的那页隐藏 */
+.scroll-letter__sheet-inner.is-winding {
   opacity: 0;
 }
-
-.scroll-letter__content--flip {
-  height: var(--letter-height);
-}
-
-.scroll-letter__flip--forward {
-  animation: scroll-letter-take var(--page-turn) cubic-bezier(0.45, 0, 0.7, 0.45) forwards;
-}
-.scroll-letter__flip--forward::before {
-  animation: scroll-letter-shadow-in var(--page-turn) ease-out forwards;
-}
-.scroll-letter__flip--back {
-  animation: scroll-letter-return var(--page-turn) cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
-}
-.scroll-letter__flip--back::before {
-  animation: scroll-letter-shadow-out var(--page-turn) ease-in forwards;
-}
-
 /* ================= 卷边 ================= */
 .scroll-letter__roll {
   position: absolute;
@@ -343,9 +330,11 @@
 .scroll-letter__roll--top {
   top: 0;
 }
-/* 下端纸卷在 sheet-wrap 里，位置相对信纸顶部；随外层一起移动，自身没有动画 */
+/* 下端纸卷在 sheet-wrap 里，随外层一起移动，自身没有动画。
+   位置相对信纸顶部，压在信纸底边（--letter-height 处）：外层完全展开时纸卷在信纸底部，
+   外层上移一整页时纸卷回到上端卷边处 */
 .scroll-letter__roll--bottom {
-  top: calc(var(--bottom-top) - var(--sheet-top));
+  top: calc(var(--bottom-top) - var(--sheet-top) + var(--letter-height));
 }
 
 /* ---------- 关闭按钮：上端卷边右侧，墨线画的小圆圈 ---------- */
@@ -482,32 +471,14 @@
   to { opacity: 0; }
 }
 
-/* 前进：先把纸往左上方轻轻拎起，再整张向左抽走、淡出 */
-@keyframes scroll-letter-take {
-  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
-  22% { transform: translate(-14px, -5px) rotate(-1.5deg); opacity: 1; }
-  65% { opacity: 1; }
-  100% { transform: translate(-115%, 36px) rotate(-11deg); opacity: 0; }
+/* 纸带滚动一页的高度 */
+@keyframes scroll-letter-wind-forward {
+  from { transform: translateY(0); }
+  to { transform: translateY(calc(-1 * var(--letter-height))); }
 }
-
-/* 回退：上一页从左侧滑回，最后轻轻落下、放平 */
-@keyframes scroll-letter-return {
-  0% { transform: translate(-115%, 36px) rotate(-11deg); opacity: 0; }
-  35% { opacity: 1; }
-  78% { transform: translate(-14px, -5px) rotate(-1.5deg); opacity: 1; }
-  100% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
-}
-
-@keyframes scroll-letter-shadow-in {
-  0% { opacity: 0; }
-  25% { opacity: 1; }
-  100% { opacity: 1; }
-}
-
-@keyframes scroll-letter-shadow-out {
-  0% { opacity: 1; }
-  75% { opacity: 1; }
-  100% { opacity: 0; }
+@keyframes scroll-letter-wind-back {
+  from { transform: translateY(calc(-1 * var(--letter-height))); }
+  to { transform: translateY(0); }
 }
 
 /* 外层与内层的平移量相同、方向相反，缓动和时长一致，信纸在屏幕上始终不动 */
@@ -539,8 +510,7 @@
   .scroll-letter.is-closing .scroll-letter__sheet-inner,
   .scroll-letter.is-closing .scroll-letter__sheet-wrap,
   .scroll-letter.is-ready .scroll-letter__pager,
-  .scroll-letter__flip,
-  .scroll-letter__flip::before {
+  .scroll-letter__strip {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }
