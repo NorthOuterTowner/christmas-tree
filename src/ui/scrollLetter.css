@@ -52,8 +52,12 @@
   overflow: hidden;
 }
 
+/* 内层与外层反向平移，在屏幕上不动，范围正好是两道卷边之间的一页。
+   必须裁剪：整卷纸是一张很长的纸，当前页之前的页在它上方。收起时外层的裁剪窗口向上移出这一页，
+   若这里不裁剪，前面的页会从上端卷边上方露出来，看起来像整张纸在往上走 */
 .scroll-letter__sheet-inner {
   height: var(--letter-height);
+  overflow: hidden;
   transform: translateY(var(--letter-height));
   will-change: transform;
 }

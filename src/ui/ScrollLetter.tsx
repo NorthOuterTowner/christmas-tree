@@ -12,7 +12,7 @@
 //   前进：纸面上移，当前页卷进上端卷边，下一页从下端纸卷里放出来
 //   回退：纸面下移，上一页从上端卷边里放出来，当前页卷回下端纸卷
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, UIEvent } from 'react';
 import { CONFIG } from '../config';
 import { useLetterPages } from '../hooks/useLetterPages';
 import type { LetterContent } from '../lib/letter';
@@ -23,6 +23,12 @@ import { createRollShape, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
 
 type Phase = 'open' | 'closing' | 'closed';
+
+// 裁剪层被滚动时复位
+const resetScroll = (e: UIEvent<HTMLDivElement>) => {
+  e.currentTarget.scrollTop = 0;
+  e.currentTarget.scrollLeft = 0;
+};
 
 // 羊皮纸滤镜。burn 为焦边向内渗透的宽度，rough 为毛边扭曲幅度，roughY 为滤镜区域上下额外留出的比例
 const PaperFilters = ({ id, seed, burn, rough, roughY }: { id: string; seed: number; burn: number; rough: number; roughY: number }) => (
@@ -477,15 +483,11 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
           else if (e.animationName === 'scroll-letter-hide') setPhase('closed');
         }}
       >
-        {/* 裁剪窗口不应被滚动（翻页靠 transform）；键盘聚焦等原因让它滚动时立即复位，否则纸面会错位 */}
-        <div
-          className="scroll-letter__sheet-clip"
-          onScroll={e => {
-            e.currentTarget.scrollTop = 0;
-            e.currentTarget.scrollLeft = 0;
-          }}
-        >
-        <div className="scroll-letter__sheet-inner">
+        {/* 两层裁剪：sheet-clip 随外层移动，负责收起 / 展开时从下往上裁掉信纸；
+            sheet-inner 在屏幕上不动，只露出两道卷边之间的这一页，长纸上的其他页不会露出来。
+            两者都不应被滚动（翻页靠 transform），键盘聚焦等原因让它们滚动时立即复位 */}
+        <div className="scroll-letter__sheet-clip" onScroll={resetScroll}>
+        <div className="scroll-letter__sheet-inner" onScroll={resetScroll}>
           {/* 整卷纸：一张 页数 × 页高 的长羊皮纸，各页内容从上到下依次排在上面。
               当前页对准两道卷边之间的窗口；翻页时整卷纸上移 / 下移一页，纸面的斑驳随纸一起移动，
               不会因为换了一张纸而突变 */}
