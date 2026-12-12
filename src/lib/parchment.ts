@@ -12,6 +12,31 @@ const createRandom = (seed: number) => {
 
 const f = (n: number) => n.toFixed(2);
 
+// 一条横向的纸边线：略微倾斜（tiltAmp 为两端高度差的上限），沿途有细小的起伏，用二次曲线连成平滑的折线
+const seamLine = (x0: number, x1: number, y: number, tiltAmp: number, rnd: () => number) => {
+  const segments = Math.max(4, Math.round((x1 - x0) / 14));
+  const tilt = (rnd() - 0.5) * tiltAmp;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    pts.push([x0 + (x1 - x0) * t, y + tilt * (t - 0.5) * 2 + (rnd() - 0.5) * 1.4]);
+  }
+  let path = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+    const my = (pts[i][1] + pts[i + 1][1]) / 2;
+    path += ` Q${f(pts[i][0])} ${f(pts[i][1])} ${f(mx)} ${f(my)}`;
+  }
+  const last = pts[pts.length - 1];
+  return `${path} L${f(last[0])} ${f(last[1])}`;
+};
+
+// 卷面上的一组纸边线（每转一圈经过一次），用于卷的转动纹理。每条线的倾斜和起伏都不同
+export const createSeamLines = (x0: number, x1: number, ys: number[], tiltAmp: number, seed: number): string[] => {
+  const rnd = createRandom(seed);
+  return ys.map(y => seamLine(x0, x1, y, tiltAmp, rnd));
+};
+
 export interface RollShape {
   body: string;      // 卷边整体轮廓
   lip: string;       // 最外一层纸的边缘，横贯卷边
@@ -44,22 +69,8 @@ export const createRollShape = (x0: number, x1: number, y0: number, d: number, l
     'Z'
   ].join(' ');
 
-  // 外层纸边：略微倾斜，沿途有细小的起伏，用二次曲线连成平滑的折线
-  const segments = Math.max(4, Math.round(w / 14));
-  const tilt = jitter(d * 0.14);
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    pts.push([x0 + 4 + (w - 8) * t, y0 + d * lipAt + tilt * (t - 0.5) * 2 + jitter(1.4)]);
-  }
-  let lip = `M${f(pts[0][0])} ${f(pts[0][1])}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
-    const my = (pts[i][1] + pts[i + 1][1]) / 2;
-    lip += ` Q${f(pts[i][0])} ${f(pts[i][1])} ${f(mx)} ${f(my)}`;
-  }
-  const last = pts[pts.length - 1];
-  lip += ` L${f(last[0])} ${f(last[1])}`;
+  // 外层纸边：略微倾斜，沿途有细小的起伏
+  const lip = seamLine(x0 + 4, x1 - 4, y0 + d * lipAt, d * 0.14, rnd);
 
   // 两端的纸层：卷起来的每一圈不会完全对齐，端头能看到几道错开的边
   const layers: string[] = [];

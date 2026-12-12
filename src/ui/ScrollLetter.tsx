@@ -19,7 +19,7 @@ import type { LetterContent } from '../lib/letter';
 import type { LetterMenuAction, LetterMenuItem } from '../lib/letterGuide';
 import { paraClassName } from '../lib/letterPages';
 import type { LetterBlock, ScrollVariant } from '../lib/letterPages';
-import { createRollShape, getScrollLayout } from '../lib/parchment';
+import { createRollShape, createSeamLines, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
 
 type Phase = 'open' | 'closing' | 'closed';
@@ -81,9 +81,20 @@ const PaperFilters = ({ id, seed, burn, rough, roughY }: { id: string; seed: num
   </>
 );
 
-// 上端卷边 / 下端纸卷。scale 为卷的粗细比例：翻页时纸从一端卷到另一端，上端变粗、下端变细（只改 transform）。
-// 卷上叠一层可移动的纸纹（roll-spin），翻页时随纸面滚动，看起来卷在转动
-const Roll = ({ kind, seed, scale }: { kind: 'top' | 'bottom'; seed: number; scale: number }) => {
+// 上端卷边 / 下端纸卷，分三层：
+//   1. 底层 SVG：卷的轮廓（毛边、焦边）和投在信纸上的阴影，静止不动
+//   2. 卷面（roll-surface）：纸纹、斑驳和每转一圈经过一次的纸边线，画在一条长纸纹上。
+//      翻页或展开时整条纸纹平移，卷面上的痕迹随之移动，看起来卷在转动
+//   3. 顶层 SVG：圆柱的明暗、两端加深和端头的纸层线。光照方向不变，所以明暗不随转动移动
+// scale 为卷的粗细比例：翻页时纸从一端卷到另一端，上端变粗、下端变细（只改 transform）
+// span：翻页的总滚动距离（页数 - 1）× 页高；travel：展开时卷相对信纸滚过的距离（只有下端纸卷有）
+const Roll = ({ kind, seed, scale, span, travel }: {
+  kind: 'top' | 'bottom';
+  seed: number;
+  scale: number;
+  span: number;
+  travel: number;
+}) => {
   const { width, curl, paperColor } = CONFIG.letter;
   const layout = getScrollLayout(width, curl);
   const m = curl.margin;
@@ -92,11 +103,27 @@ const Roll = ({ kind, seed, scale }: { kind: 'top' | 'bottom'; seed: number; sca
   const svgW = layout.stageWidth;
   const svgH = kind === 'top' ? layout.topSvgHeight : layout.bottomSvgHeight;
   const id = `scroll-letter-${kind}`;
+  const lipAt = kind === 'top' ? 0.64 : 0.34;
   // 卷边比信纸稍宽：外层纸绕在卷上，端头略微鼓出
   const shape = useMemo(
-    () => createRollShape(m - 3, m + width + 3, y0, d, kind === 'top' ? 0.64 : 0.34, seed),
-    [m, width, y0, d, kind, seed]
+    () => createRollShape(m - 3, m + width + 3, y0, d, lipAt, seed),
+    [m, width, y0, d, lipAt, seed]
   );
+
+  // 卷面范围：去掉两端的圆头，上下各让出一点给轮廓的毛边（卷面上下边缘会淡出）
+  const surface = { left: m + ROLL_SURFACE_INSET, top: y0 + 1.5, width: width - ROLL_SURFACE_INSET * 2, height: d - 3 };
+  // 纸纹条：比卷面长出 span + travel，上下再各留 ROLL_TEX_MARGIN，避开纸纹自身的焦边。
+  // 静止在第一页、完全展开时，纸纹条的 [span + margin, span + margin + 卷面高] 这一段对准卷面
+  const texTop = span + ROLL_TEX_MARGIN;
+  const texH = surface.height + span + travel + ROLL_TEX_MARGIN * 2;
+  // 纸边线：第一页时与原设计的位置相同，之后每隔一圈周长（π × 直径）一条
+  const seams = useMemo(() => {
+    const circumference = Math.PI * d;
+    const first = y0 + d * lipAt - surface.top + texTop;
+    const ys: number[] = [];
+    for (let y = first - Math.floor(first / circumference) * circumference; y < texH; y += circumference) ys.push(y);
+    return createSeamLines(2, surface.width - 2, ys, d * 0.14, seed + 101);
+  }, [d, y0, lipAt, surface.top, surface.width, texTop, texH, seed]);
 
   return (
     <div
@@ -110,86 +137,92 @@ const Roll = ({ kind, seed, scale }: { kind: 'top' | 'bottom'; seed: number; sca
       }}
       aria-hidden="true"
     >
-    <svg
-      width={svgW}
-      height={svgH}
-      viewBox={`0 0 ${svgW} ${svgH}`}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <defs>
-        <PaperFilters id={id} seed={seed} burn={3.5} rough={3} roughY={0.25} />
-        {/* 卷边的明暗：上方受光、中上一道高光、下方背光 */}
-        <linearGradient id={`${id}-shade`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3a1e06" stopOpacity={0.45} />
-          <stop offset="0.17" stopColor="#fff5da" stopOpacity={0.5} />
-          <stop offset="0.36" stopColor="#fff5da" stopOpacity={0} />
-          <stop offset="0.68" stopColor="#4a2808" stopOpacity={0.18} />
-          <stop offset="1" stopColor="#2e1604" stopOpacity={0.62} />
-        </linearGradient>
-        {/* 端头颜色更深 */}
-        <linearGradient id={`${id}-ends`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#4a2606" stopOpacity={0.5} />
-          <stop offset="0.04" stopColor="#4a2606" stopOpacity={0} />
-          <stop offset="0.96" stopColor="#4a2606" stopOpacity={0} />
-          <stop offset="1" stopColor="#4a2606" stopOpacity={0.5} />
-        </linearGradient>
-        <filter id={`${id}-blur`} x="-10%" y="-150%" width="120%" height="400%">
-          <feGaussianBlur stdDeviation={3} />
-        </filter>
-        <filter id={`${id}-blur-sm`} x="-5%" y="-200%" width="110%" height="500%">
-          <feGaussianBlur stdDeviation={0.7} />
-        </filter>
-      </defs>
+      <svg className="scroll-letter__roll-base" width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} focusable="false">
+        <defs>
+          <PaperFilters id={id} seed={seed} burn={3.5} rough={3} roughY={0.25} />
+          {/* 卷边的明暗：上方受光、中上一道高光、下方背光 */}
+          <linearGradient id={`${id}-shade`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#3a1e06" stopOpacity={0.45} />
+            <stop offset="0.17" stopColor="#fff5da" stopOpacity={0.5} />
+            <stop offset="0.36" stopColor="#fff5da" stopOpacity={0} />
+            <stop offset="0.68" stopColor="#4a2808" stopOpacity={0.18} />
+            <stop offset="1" stopColor="#2e1604" stopOpacity={0.62} />
+          </linearGradient>
+          {/* 端头颜色更深 */}
+          <linearGradient id={`${id}-ends`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#4a2606" stopOpacity={0.5} />
+            <stop offset="0.04" stopColor="#4a2606" stopOpacity={0} />
+            <stop offset="0.96" stopColor="#4a2606" stopOpacity={0} />
+            <stop offset="1" stopColor="#4a2606" stopOpacity={0.5} />
+          </linearGradient>
+          <filter id={`${id}-blur`} x="-10%" y="-150%" width="120%" height="400%">
+            <feGaussianBlur stdDeviation={3} />
+          </filter>
+          <filter id={`${id}-blur-sm`} x="-5%" y="-200%" width="110%" height="500%">
+            <feGaussianBlur stdDeviation={0.7} />
+          </filter>
+        </defs>
 
-      {/* 卷边投在信纸上的阴影：上端卷边投在下方，下端纸卷投在上方 */}
-      {kind === 'top' ? (
-        <rect x={m} y={y0 + d - 5} width={width} height={9} fill="#2e1604" opacity={0.5} filter={`url(#${id}-blur)`} />
-      ) : (
-        <rect x={m} y={y0 - 3} width={width} height={7} fill="#2e1604" opacity={0.35} filter={`url(#${id}-blur)`} />
-      )}
+        {/* 卷边投在信纸上的阴影：上端卷边投在下方，下端纸卷投在上方 */}
+        {kind === 'top' ? (
+          <rect x={m} y={y0 + d - 5} width={width} height={9} fill="#2e1604" opacity={0.5} filter={`url(#${id}-blur)`} />
+        ) : (
+          <rect x={m} y={y0 - 3} width={width} height={7} fill="#2e1604" opacity={0.35} filter={`url(#${id}-blur)`} />
+        )}
 
-      <g filter={`url(#${id}-rough)`}>
-        <path d={shape.body} fill={paperColor} filter={`url(#${id}-paper)`} />
-        <path d={shape.body} fill={`url(#${id}-shade)`} />
-        <path d={shape.body} fill={`url(#${id}-ends)`} />
-        {shape.layers.map((p, i) => (
-          <path
-            key={i}
-            d={p}
-            fill="none"
-            stroke="#5a3210"
-            strokeOpacity={i < 2 ? 0.5 : 0.3}
-            strokeWidth={0.7}
-            strokeLinecap="round"
-          />
-        ))}
-        {/* 外层纸边：下方一道柔和的阴影，边上一道受光的亮线 */}
-        <path
-          d={shape.lip}
-          fill="none"
-          stroke="#2e1604"
-          strokeOpacity={0.45}
-          strokeWidth={2.2}
-          transform="translate(0 1.3)"
-          filter={`url(#${id}-blur-sm)`}
-        />
-        <path d={shape.lip} fill="none" stroke="#fff4d6" strokeOpacity={0.8} strokeWidth={0.8} strokeLinecap="round" />
-      </g>
-    </svg>
-    {/* 转动的纸纹：范围是卷身（去掉两端的圆头），纹理条随翻页平移，平移量由 --wind-offset 给出 */}
-    <div
-      className="scroll-letter__roll-spin"
-      style={{ left: m + ROLL_SPIN_INSET, top: y0 + 1, width: width - ROLL_SPIN_INSET * 2, height: d - 2 }}
-    >
-      <div className="scroll-letter__roll-spin-tex" />
-    </div>
+        <g filter={`url(#${id}-rough)`}>
+          <path d={shape.body} fill={paperColor} filter={`url(#${id}-paper)`} />
+        </g>
+      </svg>
+
+      {/* 卷面：外层 unwind 负责展开 / 收起时的转动，内层纸纹条负责翻页时的转动 */}
+      <div className="scroll-letter__roll-surface" style={surface}>
+        <div className="scroll-letter__roll-unwind">
+          <svg
+            className="scroll-letter__roll-tex"
+            width={surface.width}
+            height={texH}
+            viewBox={`0 0 ${surface.width} ${texH}`}
+            style={{ top: -texTop }}
+            focusable="false"
+          >
+            {/* 滤镜定义在底层 SVG 中，同一文档内可以跨 SVG 引用 */}
+            <rect width={surface.width} height={texH} fill={paperColor} filter={`url(#${id}-paper)`} />
+            {seams.map((p, i) => (
+              <g key={i}>
+                <path d={p} fill="none" stroke="#2e1604" strokeOpacity={0.45} strokeWidth={2.2} transform="translate(0 1.3)" filter={`url(#${id}-blur-sm)`} />
+                <path d={p} fill="none" stroke="#fff4d6" strokeOpacity={0.8} strokeWidth={0.8} strokeLinecap="round" />
+              </g>
+            ))}
+          </svg>
+        </div>
+      </div>
+
+      <svg className="scroll-letter__roll-shade" width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} focusable="false">
+        <g filter={`url(#${id}-rough)`}>
+          <path d={shape.body} fill={`url(#${id}-shade)`} />
+          <path d={shape.body} fill={`url(#${id}-ends)`} />
+          {shape.layers.map((p, i) => (
+            <path
+              key={i}
+              d={p}
+              fill="none"
+              stroke="#5a3210"
+              strokeOpacity={i < 2 ? 0.5 : 0.3}
+              strokeWidth={0.7}
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
+      </svg>
     </div>
   );
 };
 
-// 转动纸纹距卷身两端的内缩距离，避开 SVG 画的圆头
-const ROLL_SPIN_INSET = 2;
+// 卷面距卷身两端的内缩距离，避开 SVG 画的圆头
+const ROLL_SURFACE_INSET = 2;
+// 纸纹条上下多留的长度，避开纸纹滤镜在纸纹条边缘产生的焦边
+const ROLL_TEX_MARGIN = 16;
 
 // 平铺的信纸，高度与信的内容一致。整封信的所有页排在这一张长纸上，翻页时整张纸移动
 const Sheet = ({ height, id }: { height: number; id: string }) => {
@@ -474,6 +507,8 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
   const progress = pageCount > 1 ? page / (pageCount - 1) : 0;
   const topScale = 1 + curl.windGrow * progress;
   const bottomScale = 1 - curl.windGrow * progress;
+  // 翻完所有页时卷面转过的总长度
+  const windSpan = Math.max(0, pageCount - 1) * h;
   // 时间与尺寸通过 CSS 变量传给样式表
   const vars = {
     '--letter-delay': `${delayMs}ms`,
@@ -490,9 +525,8 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
     // 翻页按钮放在下端纸卷和它的阴影之上
     '--pager-bottom': `${layout.bottomBelow + layout.rollAboveEdge + curl.shadow * 0.6}px`,
     '--page-turn': `${pageTurnMs}ms`,
-    // 卷上转动纸纹的平移：纸面与卷面不打滑，纸移动多少，卷面就转过多少。
+    // 卷面纸纹的平移：纸面与卷面不打滑，纸移动多少，卷面就转过多少。
     // 纸在卷的背面经过，因此看得到的卷正面与纸的移动方向相反：纸上移时卷面纹理下移
-    '--wind-span': `${Math.max(0, pageCount - 1) * h}px`,
     '--wind-offset': `${page * h}px`
   } as CSSProperties;
   const contentClass = hasPager ? 'scroll-letter__content has-pager' : 'scroll-letter__content';
@@ -500,7 +534,6 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
   const classes = ['scroll-letter', `scroll-letter--${side}`];
   if (pages !== null && paperHeight !== null) classes.push('is-ready');   // 分好页、量出高度后才开始展开动画
   if (phase === 'closing') classes.push('is-closing');
-  if (turning) classes.push('is-turning');   // 翻页中：显示卷上转动的纸纹
 
   return (
     <aside className={classes.join(' ')} style={vars} role="dialog" aria-label={title ?? '信件'}>
@@ -553,7 +586,7 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
         </div>
 
         {/* 下端纸卷和信纸露出的边缘由同一个 transform 驱动 */}
-        <Roll kind="bottom" seed={42} scale={bottomScale} />
+        <Roll kind="bottom" seed={42} scale={bottomScale} span={windSpan} travel={h} />
       </div>
 
       {/* 分页用的隐藏测量容器：与信纸同宽同样式，放着各页标题和落款，段落由 useLetterPages 临时插入测量 */}
@@ -563,7 +596,7 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
         <Menu items={menu} disabled measure />
       </div>
 
-      <Roll kind="top" seed={17} scale={topScale} />
+      <Roll kind="top" seed={17} scale={topScale} span={windSpan} travel={0} />
 
       <button type="button" className="scroll-letter__close" onClick={close} aria-label="关闭信件">
         ×

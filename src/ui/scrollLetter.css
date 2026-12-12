@@ -323,56 +323,66 @@
   transition: transform var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1);
   will-change: transform;
 }
-.scroll-letter__roll > svg {
+/* 卷的三层：底层轮廓、可转动的卷面、顶层明暗，都按卷的尺寸绝对定位 */
+.scroll-letter__roll-base,
+.scroll-letter__roll-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
   overflow: visible;
 }
 
-/* 卷上转动的纸纹：只在翻页时显示。上下边缘淡出，模拟圆柱两侧的透视；左右两端也淡出，接上 SVG 的圆头 */
-.scroll-letter__roll-spin {
+/* 卷面：上下边缘淡出接上轮廓的毛边，左右两端淡出接上 SVG 画的圆头 */
+.scroll-letter__roll-surface {
   position: absolute;
   overflow: hidden;
-  opacity: 0;
-  transition: opacity 180ms ease-out;
   -webkit-mask-image:
-    linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%),
     linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
   -webkit-mask-composite: source-in;
   mask-image:
-    linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%),
     linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
   mask-composite: intersect;
 }
-.scroll-letter.is-turning .scroll-letter__roll-spin {
-  opacity: 1;
+
+/* 展开 / 收起时的转动：下端纸卷相对信纸滚过一整页（--letter-height），与信纸露出的边缘同时长、同缓动。
+   未展开时停在 -页高，展开结束回到 0；上端卷边不随展开转动 */
+.scroll-letter__roll-unwind {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.scroll-letter__roll--bottom .scroll-letter__roll-unwind {
+  transform: translateY(calc(-1 * var(--letter-height)));
+}
+.scroll-letter.is-ready .scroll-letter__roll--bottom .scroll-letter__roll-unwind {
+  animation: scroll-letter-unwind var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
+}
+.scroll-letter.is-closing .scroll-letter__roll--bottom .scroll-letter__roll-unwind {
+  animation: scroll-letter-rewind var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
 }
 
-/* 纹理条：比卷身高出 --wind-span（所有页的总滚动距离），按 --wind-offset 平移。
-   纸纹是横向拉长的噪声（纤维、斑驳），再加几道不等距的纸层边缘线，转动时能清楚看出卷在转 */
-.scroll-letter__roll-spin-tex {
+/* 翻页时的转动：纸纹条按 --wind-offset 平移，与纸面滚动同时长、同缓动 */
+.scroll-letter__roll-tex {
   position: absolute;
   left: 0;
-  right: 0;
-  top: calc(-1 * var(--wind-span));
-  height: calc(100% + var(--wind-span));
-  background-image:
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0 34px,
-      rgba(80, 48, 14, 0.55) 34px 35px,
-      rgba(255, 246, 215, 0.4) 35px 36px,
-      transparent 36px 63px,
-      rgba(80, 48, 14, 0.35) 63px 64px,
-      transparent 64px 97px
-    ),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='120'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.22' numOctaves='3' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.21  0 0 0 0 0.07  0 0 0 1.6 -0.55'/></filter><rect width='100%' height='100%' filter='url(%23f)'/></svg>");
+  display: block;
   transform: translateY(var(--wind-offset));
   transition: transform var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1);
   will-change: transform;
 }
-.scroll-letter__roll--top {
-  top: 0;
+
+@keyframes scroll-letter-unwind {
+  from { transform: translateY(calc(-1 * var(--letter-height))); }
+  to { transform: translateY(0); }
 }
+@keyframes scroll-letter-rewind {
+  from { transform: translateY(0); }
+  to { transform: translateY(calc(-1 * var(--letter-height))); }
+}
+
 /* 下端纸卷在 sheet-wrap 里，随外层一起移动，自身没有动画。
    位置相对信纸顶部，压在信纸底边（--letter-height 处）：外层完全展开时纸卷在信纸底部，
    外层上移一整页时纸卷回到上端卷边处 */
@@ -542,14 +552,16 @@
   .scroll-letter.is-ready .scroll-letter__sheet-inner,
   .scroll-letter.is-closing .scroll-letter__sheet-inner,
   .scroll-letter.is-closing .scroll-letter__sheet-wrap,
-  .scroll-letter.is-ready .scroll-letter__pager {
+  .scroll-letter.is-ready .scroll-letter__pager,
+  .scroll-letter.is-ready .scroll-letter__roll--bottom .scroll-letter__roll-unwind,
+  .scroll-letter.is-closing .scroll-letter__roll--bottom .scroll-letter__roll-unwind {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }
   /* 翻页用的是 transition，单独缩短 */
   .scroll-letter__paper,
   .scroll-letter__roll,
-  .scroll-letter__roll-spin-tex {
+  .scroll-letter__roll-tex {
     transition-duration: 1ms;
   }
 }
