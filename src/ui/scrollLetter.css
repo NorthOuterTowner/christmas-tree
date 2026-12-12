@@ -78,10 +78,6 @@
   display: flow-root;
 }
 
-/* 从上一页接过来的半段：不缩进 */
-.scroll-letter__text--cont {
-  text-indent: 0;
-}
 
 .scroll-letter__title {
   margin: 0;
@@ -103,6 +99,11 @@
   margin: 0 0 12px;
   font-size: 16px;
   text-indent: 2em;
+}
+
+/* 从上一页接过来的半段：不缩进。用双类名提高优先级，不受规则先后顺序影响 */
+.scroll-letter__text.scroll-letter__text--cont {
+  text-indent: 0;
 }
 
 /* 多页时底部留出翻页按钮的位置 */
