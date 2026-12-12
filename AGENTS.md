@@ -100,6 +100,7 @@ scripts/package.ps1            一键打包脚本
 | 更换环境贴图 | `src/config.ts` 的 `ENVIRONMENT_HDR`，同时修改 `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
 | 界面按钮和状态文字 | `src/ui/Hud.tsx` |
 | 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。翻页时飞走 / 飞回的纸是 `scroll-letter__flip`，层级在信纸和卷边之间 |
+| 信末尾的按钮、右侧卷轴（功能说明、开发日志） | 按钮文字和内容在 `src/lib/letterGuide.ts`；各卷轴末尾的按钮在 `LETTER_MENUS`；切换流程在 `src/App.tsx` 的 `activeScroll`（当前卷轴收起后再挂载目标卷轴，右侧卷轴为 `side="right" variant="panel"`）。新增提交后在 `DEVLOG` 末尾追加一行 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
 | 启动顺序（先卷轴、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
@@ -158,7 +159,7 @@ prune-public-assets 插件会在构建后删除 `dist/hdri/` 和 `dist/models/` 
 
 | 修改内容 | 需要同步的位置 |
 | --- | --- |
-| 手势的种类或含义 | `README.md` 的手势控制说明、`src/lib/letterGuide.ts` 的卷轴信手势说明页（文字中不用空格） |
+| 手势的种类或含义 | `README.md` 的手势控制说明、`src/lib/letterGuide.ts` 的 `FEATURES`（文字中不用空格） |
 | 环境贴图或模型文件 | `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
 | 照片、便签、语音的后缀或目录 | `vite.config.ts` 的 `MEDIA_MANIFESTS`、`src/config.ts` 的目录常量、`README.md` |
 | 开发服务器端口 | `vite.config.ts` 的 `server.port` 与 `src-tauri/tauri.conf.json` 的 `devUrl` |

@@ -21,6 +21,8 @@ import { SceneReady } from './scene/SceneReady';
 import type { HandMotion, SceneState } from './types';
 import { AiStatus, DebugButton } from './ui/Hud';
 import { ScrollLetter } from './ui/ScrollLetter';
+import { LETTER_MENUS, PANEL_CONTENT } from './lib/letterGuide';
+import type { LetterMenuAction } from './lib/letterGuide';
 
 export default function GrandTreeApp() {
   const [sceneState, setSceneState] = useState<SceneState>('CHAOS');
@@ -43,6 +45,18 @@ export default function GrandTreeApp() {
   const sceneStarted = letter === null || letterSettled;
   const onLetterSettled = useCallback(() => setLetterSettled(true), []);
   const onSceneReady = useCallback(() => setSceneVisible(true), []);
+
+  // 当前显示的卷轴：letter 为左侧的信，features / devlog 为右侧卷轴，null 为都不显示。
+  // 点击卷轴末尾的按钮时先记下去向，等当前卷轴收起后再展开目标卷轴；点 × 关闭时没有去向，之后不再显示卷轴
+  const [activeScroll, setActiveScroll] = useState<LetterMenuAction | null>('letter');
+  const pendingScroll = useRef<LetterMenuAction | null>(null);
+  const onMenuAction = useCallback((action: LetterMenuAction) => {
+    pendingScroll.current = action;
+  }, []);
+  const onScrollClosed = useCallback(() => {
+    setActiveScroll(pendingScroll.current);
+    pendingScroll.current = null;
+  }, []);
 
   // 保险：万一没有收到卷轴展开结束的通知，到时间也开始加载场景
   useEffect(() => {
@@ -80,7 +94,27 @@ export default function GrandTreeApp() {
 
       <DebugButton active={debugMode} onToggle={() => setDebugMode(d => !d)} />
       <AiStatus status={aiStatus} />
-      {letter && <ScrollLetter letter={letter} onSettled={onLetterSettled} />}
+      {/* 同一时间只显示一个卷轴；每次切换都重新挂载，播放展开动画 */}
+      {letter && activeScroll === 'letter' && (
+        <ScrollLetter
+          letter={letter}
+          menu={LETTER_MENUS.letter}
+          onSettled={onLetterSettled}
+          onMenuAction={onMenuAction}
+          onClosed={onScrollClosed}
+        />
+      )}
+      {letter && activeScroll !== null && activeScroll !== 'letter' && (
+        <ScrollLetter
+          key={activeScroll}
+          letter={PANEL_CONTENT[activeScroll]}
+          side="right"
+          variant="panel"
+          menu={LETTER_MENUS[activeScroll]}
+          onMenuAction={onMenuAction}
+          onClosed={onScrollClosed}
+        />
+      )}
     </div>
   );
 }

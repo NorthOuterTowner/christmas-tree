@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import type { LetterContent } from '../lib/letter';
 import { paginate, paraClassName, toBlocks } from '../lib/letterPages';
-import type { LetterBlock } from '../lib/letterPages';
+import type { LetterBlock, ScrollVariant } from '../lib/letterPages';
 
 // 元素占用的高度，含上下外边距。用 offsetHeight 而非 getBoundingClientRect，因为卷轴整体是旋转的
 const outerHeight = (el: HTMLElement) => {
@@ -15,7 +15,8 @@ const outerHeight = (el: HTMLElement) => {
 export const useLetterPages = (
   letter: LetterContent,
   measureRef: RefObject<HTMLDivElement | null>,
-  maxHeightVh: number
+  maxHeightVh: number,
+  variant: ScrollVariant
 ) => {
   const [pages, setPages] = useState<LetterBlock[][] | null>(null);
 
@@ -24,7 +25,7 @@ export const useLetterPages = (
     if (!content) return;
 
     const run = () => {
-      const authored = toBlocks(letter);
+      const authored = toBlocks(letter, variant);
       // 段落用一个临时的 <p> 测量，类名与实际渲染一致
       const probe = document.createElement('p');
       content.appendChild(probe);
@@ -34,8 +35,8 @@ export const useLetterPages = (
           probe.textContent = b.text;
           return outerHeight(probe);
         }
-        // 标题和落款已由组件渲染在测量容器中
-        const key = b.kind === 'title' ? `title-${b.source}` : 'closing';
+        // 标题、落款、按钮组已由组件渲染在测量容器中
+        const key = b.kind === 'title' ? `title-${b.source}` : b.kind;
         const el = content.querySelector<HTMLElement>(`[data-measure="${key}"]`);
         return el ? outerHeight(el) : 0;
       };
@@ -64,7 +65,7 @@ export const useLetterPages = (
       cancelled = true;
       window.removeEventListener('resize', run);
     };
-  }, [letter, measureRef, maxHeightVh]);
+  }, [letter, measureRef, maxHeightVh, variant]);
 
   return pages;
 };

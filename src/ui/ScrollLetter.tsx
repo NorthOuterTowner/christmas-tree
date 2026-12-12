@@ -15,9 +15,9 @@ import type { AnimationEvent, CSSProperties } from 'react';
 import { CONFIG } from '../config';
 import { useLetterPages } from '../hooks/useLetterPages';
 import type { LetterContent } from '../lib/letter';
-import { LETTER_GUIDE } from '../lib/letterGuide';
+import type { LetterMenuAction, LetterMenuItem } from '../lib/letterGuide';
 import { paraClassName } from '../lib/letterPages';
-import type { LetterBlock } from '../lib/letterPages';
+import type { LetterBlock, ScrollVariant } from '../lib/letterPages';
 import { createRollShape, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
 
@@ -271,16 +271,49 @@ const Closing = ({ letter, measure }: { letter: LetterContent; measure?: boolean
   </div>
 );
 
-// 分页后的一页：由标题、段落、落款几种内容块组成
-const PageBody = ({ letter, blocks }: { letter: LetterContent; blocks: LetterBlock[] }) => (
+// 最后一页的按钮组。disabled 用于翻页动画中的那张纸和测量容器，避免被点击或被 Tab 选中
+const Menu = ({ items, onAction, disabled, measure }: {
+  items: LetterMenuItem[];
+  onAction?: (a: LetterMenuAction) => void;
+  disabled?: boolean;
+  measure?: boolean;
+}) => (
+  <div className="scroll-letter__menu" data-measure={measure ? 'menu' : undefined}>
+    {items.map(item => (
+      <button
+        key={item.action}
+        type="button"
+        className="scroll-letter__menu-btn"
+        onClick={() => onAction?.(item.action)}
+        disabled={disabled}
+        tabIndex={disabled ? -1 : undefined}
+      >
+        {item.label}
+      </button>
+    ))}
+  </div>
+);
+
+// 分页后的一页：由标题、段落、落款、按钮组几种内容块组成
+const PageBody = ({ letter, blocks, menu, onAction, inert }: {
+  letter: LetterContent;
+  blocks: LetterBlock[];
+  menu: LetterMenuItem[];
+  onAction?: (a: LetterMenuAction) => void;
+  inert?: boolean;
+}) => (
   <>
     {blocks.map((b, i) => {
       if (b.kind === 'title') return <Heading key={i} text={b.text} />;
       if (b.kind === 'closing') return <Closing key={i} letter={letter} />;
+      if (b.kind === 'menu') return <Menu key={i} items={menu} onAction={onAction} disabled={inert} />;
       return <p key={i} className={paraClassName(b)}>{b.text}</p>;
     })}
   </>
 );
+
+// 只有按钮组的那一页，按钮在页面中垂直居中
+const isMenuPage = (blocks: LetterBlock[]) => blocks.length === 1 && blocks[0].kind === 'menu';
 
 // 翻页三角共用的羊皮纸色渐变：上亮下暗，与卷边的明暗一致
 const TriangleDefs = () => (
@@ -308,9 +341,23 @@ const Triangle = ({ dir }: { dir: 'left' | 'right' }) => (
   </svg>
 );
 
+// side：卷轴在屏幕左侧还是右侧；variant：letter 为带落款和按钮页的信，panel 为只有正文的说明
 // onSettled：卷轴展开完成或被关闭时调用（只调用一次），App 据此开始加载 3D 场景
-export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onSettled?: () => void }) => {
+// onMenuAction：点击最后一页的按钮时调用，卷轴随即收起
+// onClosed：卷轴收起动画结束、从页面移除时调用
+export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, onSettled, onMenuAction, onClosed }: {
+  letter: LetterContent;
+  side?: 'left' | 'right';
+  variant?: ScrollVariant;
+  menu: LetterMenuItem[];   // 最后一页的按钮
+  onSettled?: () => void;
+  onMenuAction?: (action: LetterMenuAction) => void;
+  onClosed?: () => void;
+}) => {
   const [phase, setPhase] = useState<Phase>('open');
+  useEffect(() => {
+    if (phase === 'closed') onClosed?.();
+  }, [phase, onClosed]);
   const settledRef = useRef(false);
   const settle = useCallback(() => {
     if (settledRef.current) return;
@@ -329,7 +376,13 @@ export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onS
   const contentRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   // 按信纸的最大高度自动分页：内容放不下时接到下一页，不再出现滚动条
-  const pages = useLetterPages(letter, measureRef, maxHeightVh);
+  const pages = useLetterPages(letter, measureRef, maxHeightVh, variant);
+  // 点击按钮：先通知 App 记下选择，再收起卷轴；App 在收起结束（onClosed）后展开目标卷轴
+  const onMenu = useCallback((action: LetterMenuAction) => {
+    if (phase !== 'open') return;
+    onMenuAction?.(action);
+    close();
+  }, [phase, onMenuAction, close]);
   const pageCount = pages?.length ?? 0;
   // 信纸展开后的实际高度（所有页叠在同一格中，取最高的一页），信纸 SVG 和展开距离都按它计算。
   // 字体加载完成后高度可能变化，因此持续观察
@@ -409,7 +462,7 @@ export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onS
   } as CSSProperties;
   const contentClass = hasPager ? 'scroll-letter__content has-pager' : 'scroll-letter__content';
 
-  const classes = ['scroll-letter'];
+  const classes = ['scroll-letter', `scroll-letter--${side}`];
   if (pages !== null && paperHeight !== null) classes.push('is-ready');   // 分好页、量出高度后才开始展开动画
   if (phase === 'closing') classes.push('is-closing');
 
@@ -430,8 +483,14 @@ export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onS
           {/* 所有页叠在同一格中，只显示当前页；容器高度因此等于最高的一页 */}
           <div className="scroll-letter__pages">
             {pages?.map((blocks, i) => (
-              <div key={i} className={i === page ? 'scroll-letter__page is-current' : 'scroll-letter__page'}>
-                <PageBody letter={letter} blocks={blocks} />
+              <div
+                key={i}
+                className={'scroll-letter__page'
+                  + (i === page ? ' is-current' : '')
+                  + (isMenuPage(blocks) ? ' scroll-letter__page--menu' : '')}
+              >
+                {/* 非当前页的按钮不可点、不可聚焦 */}
+                <PageBody letter={letter} blocks={blocks} menu={menu} onAction={onMenu} inert={i !== page || flip !== null} />
               </div>
             ))}
           </div>
@@ -442,8 +501,8 @@ export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onS
       {/* 分页用的隐藏测量容器：与信纸同宽同样式，放着各页标题和落款，段落由 useLetterPages 临时插入测量 */}
       <div ref={measureRef} className="scroll-letter__content scroll-letter__measure" aria-hidden="true">
         {letter.pages.map((p, i) => p.title && <Heading key={i} text={p.title} measureKey={`title-${i}`} />)}
-        <Heading text={LETTER_GUIDE.title} measureKey={`title-${letter.pages.length}`} />
         <Closing letter={letter} measure />
+        <Menu items={menu} disabled measure />
       </div>
 
       {/* 正在被抽走 / 放回的那一页：位于信纸和卷边之间，从卷边下方滑出 */}
@@ -451,7 +510,9 @@ export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onS
         <div className={`scroll-letter__flip scroll-letter__flip--${flip.kind}`} onAnimationEnd={onFlipEnd} aria-hidden="true">
           <Sheet height={paperHeight} id="scroll-letter-flip" />
           <div className={`${contentClass} scroll-letter__content--flip`}>
-            <PageBody letter={letter} blocks={pages[flip.page]} />
+            <div className={isMenuPage(pages[flip.page]) ? 'scroll-letter__flip-page scroll-letter__page--menu' : 'scroll-letter__flip-page'}>
+              <PageBody letter={letter} blocks={pages[flip.page]} menu={menu} inert />
+            </div>
           </div>
         </div>
       )}

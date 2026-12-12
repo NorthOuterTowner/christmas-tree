@@ -5,6 +5,7 @@ import { isHtmlContentType, looksLikeHtml } from './assets';
 export interface LetterPage {
   title?: string;        // 本页标题，居中显示
   paragraphs: string[];  // 本页正文，每项一段，至少一段
+  list?: boolean;        // 清单式排版：每项一行，不缩进、行距紧凑。只用于应用自带的卷轴，letter.json 中不读取
 }
 
 export interface LetterContent {

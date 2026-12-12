@@ -17,6 +17,13 @@
   animation-delay: calc(var(--letter-delay) - 400ms);
 }
 
+/* 点按钮后在右侧展开的卷轴：向另一侧歪 */
+.scroll-letter--right {
+  left: auto;
+  right: 40px;
+  transform: rotate(1deg);
+}
+
 /* ================= 信纸 ================= */
 .scroll-letter__sheet-wrap {
   position: absolute;
@@ -106,7 +113,94 @@
   text-indent: 0;
 }
 
-/* 手势说明：每个手势一行，不缩进，行间距比正文段落小 */
+/* ---------- 最后一页：居中的两个按钮 ---------- */
+/* 页面高度等于最高的一页（grid 拉伸），按钮组在其中上下、左右居中 */
+.scroll-letter__page--menu {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.scroll-letter__flip-page {
+  height: 100%;
+}
+
+.scroll-letter__menu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 0;
+}
+
+/* 按钮：羊皮纸色的小卷签，配色与卷边、翻页三角一致 */
+.scroll-letter__menu-btn {
+  position: relative;
+  min-width: 210px;
+  padding: 10px 26px;
+  border: 1px solid #7a5426;
+  border-radius: 3px;
+  background-color: #e8d09b;
+  background-image:
+    linear-gradient(to bottom, rgba(255, 248, 225, 0.6) 0%, rgba(255, 248, 225, 0) 45%, rgba(110, 70, 28, 0.22) 100%),
+    radial-gradient(ellipse at center, rgba(255, 246, 215, 0) 55%, rgba(110, 70, 28, 0.28) 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(232, 208, 155, 0.9),
+    inset 0 0 0 4px rgba(122, 84, 38, 0.45),
+    0 2px 3px rgba(60, 34, 8, 0.4);
+  color: #5a2a0e;
+  font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'STSong', 'SimSun', 'Songti SC', serif;
+  font-size: 16px;
+  font-weight: normal;
+  letter-spacing: 2px;
+  text-shadow: 0 1px 0 rgba(255, 246, 215, 0.6);
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s, filter 0.2s;
+}
+
+/* 两侧的小菱形装饰 */
+.scroll-letter__menu-btn::before,
+.scroll-letter__menu-btn::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  background: #8b1a1a;
+  box-shadow: 0 0 0 1px rgba(255, 236, 200, 0.5);
+  transform: translateY(-50%) rotate(45deg);
+}
+.scroll-letter__menu-btn::before { left: 11px; }
+.scroll-letter__menu-btn::after { right: 11px; }
+
+.scroll-letter__menu-btn:hover:not(:disabled) {
+  border-color: #7a5426;
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 0 0 3px rgba(232, 208, 155, 0.9),
+    inset 0 0 0 4px rgba(139, 26, 26, 0.5),
+    0 4px 6px rgba(60, 34, 8, 0.45);
+}
+.scroll-letter__menu-btn:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow:
+    inset 0 0 0 3px rgba(232, 208, 155, 0.9),
+    inset 0 0 0 4px rgba(122, 84, 38, 0.45),
+    inset 0 2px 4px rgba(60, 34, 8, 0.35);
+}
+.scroll-letter__menu-btn:disabled {
+  cursor: default;
+}
+/* 覆盖 index.css 中按钮的全局 focus 样式：只在键盘操作时显示外框 */
+.scroll-letter__menu-btn:focus:not(:focus-visible) {
+  outline: none;
+}
+.scroll-letter__menu-btn:focus-visible {
+  outline: 2px solid #8b1a1a;
+  outline-offset: 2px;
+}
+
+/* 清单式的一行：不缩进，行间距比正文段落小 */
 .scroll-letter__text.scroll-letter__text--guide {
   margin-bottom: 6px;
   text-indent: 0;

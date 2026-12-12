@@ -1,15 +1,15 @@
 // 卷轴信的自动分页：把 letter.json 中的各页排进固定高度的信纸，放不下的内容接到下一页
 // letter.json 中的每一页都从新的一页开始；一页内放不下时自动续页，过长的段落从中间拆开
-// 信的正文之后另起一页附上手势说明（LETTER_GUIDE），每个手势一行
+// 信的正文之后另起一页，居中放两个按钮（LETTER_MENU）
 import type { LetterContent } from './letter';
-import { LETTER_GUIDE } from './letterGuide';
 
 export type LetterBlock =
-  // 标题 + 花饰分隔线，source 为页序号（letter.json 的页之后，手势说明页的序号为 letter.pages.length）
+  // 标题 + 花饰分隔线，source 为 letter.json 中的页序号
   | { kind: 'title'; source: number; text: string }
-  // initial：首字下沉；cont：上一页的续段，不缩进；guide：手势说明的一行，不缩进、行距紧凑
+  // initial：首字下沉；cont：上一页的续段，不缩进；guide：清单式的一行，不缩进、行距紧凑
   | { kind: 'para'; text: string; initial: boolean; cont: boolean; guide?: boolean }
-  | { kind: 'closing' };   // 火漆印 + 落款
+  | { kind: 'closing' }    // 火漆印 + 落款
+  | { kind: 'menu' };      // 最后一页的按钮组
 
 // 段落对应的类名，渲染和分页测量共用，保证两边排版一致
 export const paraClassName = (b: Extract<LetterBlock, { kind: 'para' }>) =>
@@ -18,18 +18,26 @@ export const paraClassName = (b: Extract<LetterBlock, { kind: 'para' }>) =>
   + (b.cont ? ' scroll-letter__text--cont' : '')
   + (b.guide ? ' scroll-letter__text--guide' : '');
 
-// 按 letter.json 的页拆成内容块；落款放在信的最后一页末尾，之后是手势说明页
-export const toBlocks = (letter: LetterContent): LetterBlock[][] => {
+// 卷轴的两种用法：letter 是启动时左侧的信（带落款），panel 是点按钮后右侧展开的说明（没有落款）。
+// 两者的最后都另起一页放按钮组
+export type ScrollVariant = 'letter' | 'panel';
+
+// 按页拆成内容块；信的落款放在最后一页末尾，之后另起一页放按钮组
+export const toBlocks = (letter: LetterContent, variant: ScrollVariant): LetterBlock[][] => {
   const pages = letter.pages.map((page, pi) => {
     const blocks: LetterBlock[] = [];
     if (page.title) blocks.push({ kind: 'title', source: pi, text: page.title });
-    page.paragraphs.forEach((text, i) => blocks.push({ kind: 'para', text, initial: pi === 0 && i === 0, cont: false }));
-    if (pi === letter.pages.length - 1) blocks.push({ kind: 'closing' });
+    page.paragraphs.forEach((text, i) => blocks.push({
+      kind: 'para',
+      text,
+      initial: !page.list && pi === 0 && i === 0,
+      cont: false,
+      guide: page.list
+    }));
+    if (variant === 'letter' && pi === letter.pages.length - 1) blocks.push({ kind: 'closing' });
     return blocks;
   });
-  const guide: LetterBlock[] = [{ kind: 'title', source: letter.pages.length, text: LETTER_GUIDE.title }];
-  LETTER_GUIDE.lines.forEach(text => guide.push({ kind: 'para', text, initial: false, cont: false, guide: true }));
-  pages.push(guide);
+  pages.push([{ kind: 'menu' }]);
   return pages;
 };
 
