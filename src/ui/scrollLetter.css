@@ -13,8 +13,12 @@
   /* 稍微歪一点，像随手放在那里 */
   transform: rotate(-1deg);
   filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.6));
+  /* 量出信纸高度前保持隐藏：位置按高度计算，提前显示会先出现在错误的位置再跳过去 */
+  opacity: 0;
+}
+.scroll-letter.is-ready {
   animation: scroll-letter-appear 400ms ease-out both;
-  animation-delay: calc(var(--letter-delay) - 400ms);
+  animation-delay: max(0ms, calc(var(--letter-delay) - 400ms));
 }
 
 /* 点按钮后在右侧展开的卷轴：向另一侧歪 */
@@ -33,13 +37,17 @@
   width: var(--stage-width);
   /* 展开方式：外层带着裁剪窗口从上方向下平移，内层反向平移抵消，信纸保持不动。
      未展开时外层在信纸上方，信纸完全在窗口之外。两层都只改 transform，由合成线程执行 */
+  /* 高度和平移量都直接用 --letter-height：与下端纸卷的平移量是同一个像素值，
+     不用百分比（百分比按元素自身高度计算，内容高度与 --letter-height 稍有出入时两者就会错开） */
+  height: var(--letter-height);
   overflow: hidden;
-  transform: translateY(-100%);
+  transform: translateY(calc(-1 * var(--letter-height)));
   will-change: transform;
 }
 
 .scroll-letter__sheet-inner {
-  transform: translateY(100%);
+  height: var(--letter-height);
+  transform: translateY(var(--letter-height));
   will-change: transform;
 }
 
@@ -499,21 +507,21 @@
 
 /* 外层与内层的平移量相同、方向相反，缓动和时长一致，信纸在屏幕上始终不动 */
 @keyframes scroll-letter-reveal {
-  from { transform: translateY(-100%); }
+  from { transform: translateY(calc(-1 * var(--letter-height))); }
   to { transform: translateY(0); }
 }
 @keyframes scroll-letter-reveal-inner {
-  from { transform: translateY(100%); }
+  from { transform: translateY(var(--letter-height)); }
   to { transform: translateY(0); }
 }
 
 @keyframes scroll-letter-hide {
   from { transform: translateY(0); }
-  to { transform: translateY(-100%); }
+  to { transform: translateY(calc(-1 * var(--letter-height))); }
 }
 @keyframes scroll-letter-hide-inner {
   from { transform: translateY(0); }
-  to { transform: translateY(100%); }
+  to { transform: translateY(var(--letter-height)); }
 }
 
 @keyframes scroll-letter-drop {
@@ -528,7 +536,7 @@
 
 /* 系统设置了减少动态效果时，直接显示 / 收起 */
 @media (prefers-reduced-motion: reduce) {
-  .scroll-letter,
+  .scroll-letter.is-ready,
   .scroll-letter.is-ready .scroll-letter__sheet-wrap,
   .scroll-letter.is-ready .scroll-letter__sheet-inner,
   .scroll-letter.is-closing .scroll-letter__sheet-inner,

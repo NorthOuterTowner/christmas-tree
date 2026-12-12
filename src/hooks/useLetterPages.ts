@@ -55,11 +55,16 @@ export const useLetterPages = (
       setPages(result);
     };
 
-    run();
+    // 等字体加载完成后再分页：字体换掉后段落高度会变，若在展开动画开始后才重新分页，
+    // 信纸高度中途改变，下端纸卷和整个卷轴都会跳一下
     let cancelled = false;
-    document.fonts?.ready.then(() => {
-      if (!cancelled) run();
-    });
+    if (document.fonts) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) run();
+      });
+    } else {
+      run();
+    }
     window.addEventListener('resize', run);
     return () => {
       cancelled = true;

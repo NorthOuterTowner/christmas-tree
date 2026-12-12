@@ -389,15 +389,17 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
   // 字体加载完成后高度可能变化，因此持续观察
   const [paperHeight, setPaperHeight] = useState<number | null>(null);
 
+  // 分好页之后才测量：分页前内容为空，量到的只有内边距，若以此开始动画，高度随后改变会让纸卷跳动
+  const hasPages = pages !== null;
   useLayoutEffect(() => {
     const el = contentRef.current;
-    if (!el) return;
+    if (!el || !hasPages) return;
     const measure = () => setPaperHeight(el.offsetHeight);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [hasPages]);
 
   // 窗口变小、页数变少时，当前页不超过最后一页
   useEffect(() => {
