@@ -27,6 +27,20 @@
     inset 0 0 0 3px rgba(139, 26, 26, 0.5),
     0 4px 6px rgba(0, 0, 0, 0.55);
 }
+/* 按下状态（摄像头画面已打开）：纸面压暗、内框变深红，像被按进去 */
+.hud-scroll-btn.is-active {
+  background-color: #d9bb7f;
+  box-shadow:
+    inset 0 0 0 2px rgba(217, 187, 127, 0.9),
+    inset 0 0 0 3px rgba(139, 26, 26, 0.6),
+    inset 0 2px 4px rgba(60, 34, 8, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.5);
+  color: #8b1a1a;
+}
+.hud-scroll-btn.is-active:hover {
+  transform: none;
+}
+
 .hud-scroll-btn:focus:not(:focus-visible) {
   outline: none;
 }

@@ -8,8 +8,14 @@ import './hud.css';
 export const DebugButton = ({ active, onToggle, children }: { active: boolean; onToggle: () => void; children?: ReactNode }) => (
   <div style={{ position: 'absolute', bottom: '30px', right: '40px', zIndex: 10, display: 'flex', alignItems: 'center', gap: '10px' }}>
     {children}
-    <button onClick={onToggle} style={{ padding: '12px 15px', backgroundColor: active ? '#00a6ff' : 'rgba(0,0,0,0.5)', border: '1px solid #FFD700', color: active ? '#000' : '#00a6ff', fontFamily: 'sans-serif', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', backdropFilter: 'blur(4px)' }}>
-      {active ? 'Hide Camera' : '🛠 Show Camera'}
+    {/* 样式与卷轴快捷按钮一致；打开摄像头画面时显示为按下状态 */}
+    <button
+      type="button"
+      className={active ? 'hud-scroll-btn is-active' : 'hud-scroll-btn'}
+      onClick={onToggle}
+      aria-pressed={active}
+    >
+      {active ? '隐藏摄像头' : '显示摄像头'}
     </button>
   </div>
 );

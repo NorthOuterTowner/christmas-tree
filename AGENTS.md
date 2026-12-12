@@ -65,7 +65,7 @@ src/
 │  ├─ letterPages.ts           卷轴信的分页算法：内容块装页、过长段落二分拆开
 │  └─ parchment.ts             羊皮卷卷边的轮廓路径、卷边与信纸的相对位置
 └─ ui/
-   ├─ Hud.tsx                  DEBUG 按钮、AI 状态文字
+   ├─ Hud.tsx                  右下角按钮栏（卷轴快捷按钮、摄像头按钮，样式在 hud.css）、AI 状态文字
    ├─ Fireworks.tsx            开场烟花（样式在 fireworks.css，随机编排在 lib/fireworks.ts）
    └─ ScrollLetter.tsx         启动时左侧展开的羊皮卷信（样式在 scrollLetter.css）
 vite.config.ts                 media-manifest 与 prune-public-assets 两个构建插件
