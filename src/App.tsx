@@ -20,6 +20,7 @@ import { Experience } from './scene/Experience';
 import { SceneReady } from './scene/SceneReady';
 import type { HandMotion, SceneState } from './types';
 import { AiStatus, DebugButton } from './ui/Hud';
+import { Fireworks } from './ui/Fireworks';
 import { ScrollLetter } from './ui/ScrollLetter';
 import { LETTER_MENUS, PANEL_CONTENT } from './lib/letterGuide';
 import type { LetterMenuAction } from './lib/letterGuide';
@@ -35,15 +36,17 @@ export default function GrandTreeApp() {
   const letter = useLetter();
 
   // 分阶段启动，参数见 CONFIG.startup：
-  //   1. 只显示卷轴信，等它展开完成（或被关闭）
-  //   2. 挂载 3D 场景，画布先保持透明，渲染满若干帧（着色器编译完）后淡入
+  //   1. 只显示卷轴信，背景放烟花（CONFIG.fireworks.durationMs），等烟花放完、卷轴展开完成
+  //   2. 烟花淡出，同时挂载 3D 场景，画布先保持透明，渲染满若干帧（着色器编译完）后淡入
   //   3. 场景淡入后再加载手势识别模型
-  // 没有信时直接从第 2 步开始
+  // 没有信时不放烟花，直接从第 2 步开始
   const [letterSettled, setLetterSettled] = useState(false);
+  const [fireworksDone, setFireworksDone] = useState(false);
   const [sceneVisible, setSceneVisible] = useState(false);
   const [gestureStarted, setGestureStarted] = useState(false);
-  const sceneStarted = letter === null || letterSettled;
+  const sceneStarted = letter === null || (letterSettled && fireworksDone);
   const onLetterSettled = useCallback(() => setLetterSettled(true), []);
+  const onFireworksDone = useCallback(() => setFireworksDone(true), []);
   const onSceneReady = useCallback(() => setSceneVisible(true), []);
 
   // 当前显示的卷轴：letter 为左侧的信，features / devlog 为右侧卷轴，null 为都不显示。
@@ -88,6 +91,8 @@ export default function GrandTreeApp() {
           </Canvas>
         )}
       </div>
+      {/* 开场烟花：只在有信时播放，放完后自行淡出、移除 */}
+      {letter && <Fireworks onDone={onFireworksDone} />}
       {gestureStarted && (
         <GestureController onGesture={setSceneState} handMotion={handMotion} onHandActive={setHandActive} onStatus={setAiStatus} debugMode={debugMode} />
       )}

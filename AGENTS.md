@@ -61,10 +61,12 @@ src/
 │  ├─ messageCanvas.ts         在 Canvas 上绘制便签和语音条
 │  ├─ snowflakeTexture.ts      在 Canvas 上绘制六角雪花贴图
 │  ├─ letter.ts                读取并校验 public/letter.json（卷轴信内容）
+│  ├─ fireworks.ts             开场烟花的随机编排（位置、颜色、时间）
 │  ├─ letterPages.ts           卷轴信的分页算法：内容块装页、过长段落二分拆开
 │  └─ parchment.ts             羊皮卷卷边的轮廓路径、卷边与信纸的相对位置
 └─ ui/
    ├─ Hud.tsx                  DEBUG 按钮、AI 状态文字
+   ├─ Fireworks.tsx            开场烟花（样式在 fireworks.css，随机编排在 lib/fireworks.ts）
    └─ ScrollLetter.tsx         启动时左侧展开的羊皮卷信（样式在 scrollLetter.css）
 vite.config.ts                 media-manifest 与 prune-public-assets 两个构建插件
 public/                        运行时资源，原样复制进 dist/
@@ -102,7 +104,8 @@ scripts/package.ps1            一键打包脚本
 | 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。翻页时飞走 / 飞回的纸是 `scroll-letter__flip`，层级在信纸和卷边之间 |
 | 信末尾的按钮、右侧卷轴（功能说明、开发日志） | 按钮文字和内容在 `src/lib/letterGuide.ts`；各卷轴末尾的按钮在 `LETTER_MENUS`；切换流程在 `src/App.tsx` 的 `activeScroll`（当前卷轴收起后再挂载目标卷轴，右侧卷轴为 `side="right" variant="panel"`）。新增提交后在 `DEVLOG` 末尾追加一行 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
-| 启动顺序（先卷轴、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
+| 开场烟花（数量、颜色、时长、位置范围） | `src/config.ts` 的 `CONFIG.fireworks`；随机编排在 `src/lib/fireworks.ts`，绘制在 `src/ui/Fireworks.tsx` 与 `src/ui/fireworks.css`。动画同样只能改 `transform` / `opacity` |
+| 启动顺序（先卷轴和烟花、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
 | 打包流程 | `scripts/package.ps1` |
 
