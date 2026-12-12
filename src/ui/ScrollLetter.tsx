@@ -15,6 +15,8 @@ import type { AnimationEvent, CSSProperties } from 'react';
 import { CONFIG } from '../config';
 import { useLetterPages } from '../hooks/useLetterPages';
 import type { LetterContent } from '../lib/letter';
+import { LETTER_GUIDE } from '../lib/letterGuide';
+import { paraClassName } from '../lib/letterPages';
 import type { LetterBlock } from '../lib/letterPages';
 import { createRollShape, getScrollLayout } from '../lib/parchment';
 import './scrollLetter.css';
@@ -275,10 +277,7 @@ const PageBody = ({ letter, blocks }: { letter: LetterContent; blocks: LetterBlo
     {blocks.map((b, i) => {
       if (b.kind === 'title') return <Heading key={i} text={b.text} />;
       if (b.kind === 'closing') return <Closing key={i} letter={letter} />;
-      const cls = 'scroll-letter__text'
-        + (b.initial ? ' scroll-letter__text--initial' : '')
-        + (b.cont ? ' scroll-letter__text--cont' : '');
-      return <p key={i} className={cls}>{b.text}</p>;
+      return <p key={i} className={paraClassName(b)}>{b.text}</p>;
     })}
   </>
 );
@@ -443,6 +442,7 @@ export const ScrollLetter = ({ letter, onSettled }: { letter: LetterContent; onS
       {/* 分页用的隐藏测量容器：与信纸同宽同样式，放着各页标题和落款，段落由 useLetterPages 临时插入测量 */}
       <div ref={measureRef} className="scroll-letter__content scroll-letter__measure" aria-hidden="true">
         {letter.pages.map((p, i) => p.title && <Heading key={i} text={p.title} measureKey={`title-${i}`} />)}
+        <Heading text={LETTER_GUIDE.title} measureKey={`title-${letter.pages.length}`} />
         <Closing letter={letter} measure />
       </div>
 

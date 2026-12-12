@@ -158,7 +158,7 @@ prune-public-assets 插件会在构建后删除 `dist/hdri/` 和 `dist/models/` 
 
 | 修改内容 | 需要同步的位置 |
 | --- | --- |
-| 手势的种类或含义 | `README.md` 的手势控制说明 |
+| 手势的种类或含义 | `README.md` 的手势控制说明、`src/lib/letterGuide.ts` 的卷轴信手势说明页（文字中不用空格） |
 | 环境贴图或模型文件 | `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
 | 照片、便签、语音的后缀或目录 | `vite.config.ts` 的 `MEDIA_MANIFESTS`、`src/config.ts` 的目录常量、`README.md` |
 | 开发服务器端口 | `vite.config.ts` 的 `server.port` 与 `src-tauri/tauri.conf.json` 的 `devUrl` |

@@ -106,6 +106,12 @@
   text-indent: 0;
 }
 
+/* 手势说明：每个手势一行，不缩进，行间距比正文段落小 */
+.scroll-letter__text.scroll-letter__text--guide {
+  margin-bottom: 6px;
+  text-indent: 0;
+}
+
 /* 多页时底部留出翻页按钮的位置 */
 .scroll-letter__content.has-pager {
   padding-bottom: 58px;

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import type { LetterContent } from '../lib/letter';
-import { paginate, toBlocks } from '../lib/letterPages';
+import { paginate, paraClassName, toBlocks } from '../lib/letterPages';
 import type { LetterBlock } from '../lib/letterPages';
 
 // 元素占用的高度，含上下外边距。用 offsetHeight 而非 getBoundingClientRect，因为卷轴整体是旋转的
@@ -30,9 +30,7 @@ export const useLetterPages = (
       content.appendChild(probe);
       const measure = (b: LetterBlock) => {
         if (b.kind === 'para') {
-          probe.className = 'scroll-letter__text'
-            + (b.initial ? ' scroll-letter__text--initial' : '')
-            + (b.cont ? ' scroll-letter__text--cont' : '');
+          probe.className = paraClassName(b);
           probe.textContent = b.text;
           return outerHeight(probe);
         }
