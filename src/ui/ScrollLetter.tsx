@@ -480,6 +480,7 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
           else if (e.animationName === 'scroll-letter-hide') setPhase('closed');
         }}
       >
+        <div className="scroll-letter__sheet-clip">
         <div className="scroll-letter__sheet-inner">
         {paperHeight !== null && paperHeight > 0 && <Sheet height={paperHeight} id="scroll-letter-sheet" />}
         <div ref={contentRef} className={contentClass}>
@@ -499,6 +500,22 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
           </div>
         </div>
         </div>
+        </div>
+
+        {/* 正在被抽走 / 放回的那一页：位于信纸和卷边之间，从卷边下方滑出 */}
+        {flip && pages?.[flip.page] && phase === 'open' && paperHeight !== null && paperHeight > 0 && (
+          <div className={`scroll-letter__flip scroll-letter__flip--${flip.kind}`} onAnimationEnd={onFlipEnd} aria-hidden="true">
+            <Sheet height={paperHeight} id="scroll-letter-flip" />
+            <div className={`${contentClass} scroll-letter__content--flip`}>
+              <div className={isMenuPage(pages[flip.page]) ? 'scroll-letter__flip-page scroll-letter__page--menu' : 'scroll-letter__flip-page'}>
+                <PageBody letter={letter} blocks={pages[flip.page]} menu={menu} inert />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 下端纸卷和信纸露出的边缘由同一个 transform 驱动 */}
+        <Roll kind="bottom" seed={42} />
       </div>
 
       {/* 分页用的隐藏测量容器：与信纸同宽同样式，放着各页标题和落款，段落由 useLetterPages 临时插入测量 */}
@@ -508,20 +525,7 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
         <Menu items={menu} disabled measure />
       </div>
 
-      {/* 正在被抽走 / 放回的那一页：位于信纸和卷边之间，从卷边下方滑出 */}
-      {flip && pages?.[flip.page] && phase === 'open' && paperHeight !== null && paperHeight > 0 && (
-        <div className={`scroll-letter__flip scroll-letter__flip--${flip.kind}`} onAnimationEnd={onFlipEnd} aria-hidden="true">
-          <Sheet height={paperHeight} id="scroll-letter-flip" />
-          <div className={`${contentClass} scroll-letter__content--flip`}>
-            <div className={isMenuPage(pages[flip.page]) ? 'scroll-letter__flip-page scroll-letter__page--menu' : 'scroll-letter__flip-page'}>
-              <PageBody letter={letter} blocks={pages[flip.page]} menu={menu} inert />
-            </div>
-          </div>
-        </div>
-      )}
-
       <Roll kind="top" seed={17} />
-      <Roll kind="bottom" seed={42} />
 
       <button type="button" className="scroll-letter__close" onClick={close} aria-label="关闭信件">
         ×

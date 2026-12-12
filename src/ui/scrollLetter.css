@@ -29,20 +29,27 @@
 }
 
 /* ================= 信纸 ================= */
+/* 展开方式：外层（sheet-wrap）从上方向下平移，带着裁剪窗口（sheet-clip）和下端纸卷一起移动；
+   内层（sheet-inner）反向平移抵消，信纸在屏幕上保持不动。
+   下端纸卷放在外层里，和信纸露出的边缘由同一个 transform 驱动，不会出现纸卷跟不上纸的情况。
+   未展开时外层在信纸上方，信纸完全在窗口之外。两层都只改 transform，由合成线程执行。
+   平移量直接用 --letter-height，不用百分比 */
 .scroll-letter__sheet-wrap {
   position: absolute;
   z-index: 1;
   top: var(--sheet-top);
   left: 0;
   width: var(--stage-width);
-  /* 展开方式：外层带着裁剪窗口从上方向下平移，内层反向平移抵消，信纸保持不动。
-     未展开时外层在信纸上方，信纸完全在窗口之外。两层都只改 transform，由合成线程执行 */
-  /* 高度和平移量都直接用 --letter-height：与下端纸卷的平移量是同一个像素值，
-     不用百分比（百分比按元素自身高度计算，内容高度与 --letter-height 稍有出入时两者就会错开） */
   height: var(--letter-height);
-  overflow: hidden;
   transform: translateY(calc(-1 * var(--letter-height)));
   will-change: transform;
+}
+
+.scroll-letter__sheet-clip {
+  position: relative;
+  z-index: 1;
+  height: var(--letter-height);
+  overflow: hidden;
 }
 
 .scroll-letter__sheet-inner {
@@ -281,10 +288,11 @@
 
 /* ================= 翻页时被抽走 / 放回的那一页 ================= */
 /* 层级在信纸之上、卷边之下，看起来是从两道卷边之间抽出来的 */
+/* 放在 sheet-wrap 里（与信纸、下端纸卷同一层叠上下文），翻页只在完全展开后发生，此时外层位移为 0 */
 .scroll-letter__flip {
   position: absolute;
   z-index: 2;
-  top: var(--sheet-top);
+  top: 0;
   left: 0;
   width: var(--stage-width);
   height: var(--letter-height);
@@ -335,8 +343,9 @@
 .scroll-letter__roll--top {
   top: 0;
 }
+/* 下端纸卷在 sheet-wrap 里，位置相对信纸顶部；随外层一起移动，自身没有动画 */
 .scroll-letter__roll--bottom {
-  top: var(--bottom-top);
+  top: calc(var(--bottom-top) - var(--sheet-top));
 }
 
 /* ---------- 关闭按钮：上端卷边右侧，墨线画的小圆圈 ---------- */
@@ -457,15 +466,11 @@
 .scroll-letter.is-closing .scroll-letter__sheet-inner {
   animation: scroll-letter-hide-inner var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
 }
-.scroll-letter.is-ready .scroll-letter__roll--bottom {
-  animation: scroll-letter-drop var(--letter-unroll) cubic-bezier(0.33, 0.9, 0.4, 1) var(--letter-delay) forwards;
-}
+
 .scroll-letter.is-closing .scroll-letter__sheet-wrap {
   animation: scroll-letter-hide var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
 }
-.scroll-letter.is-closing .scroll-letter__roll--bottom {
-  animation: scroll-letter-lift var(--letter-roll) cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
-}
+
 
 @keyframes scroll-letter-appear {
   from { opacity: 0; }
@@ -524,15 +529,7 @@
   to { transform: translateY(var(--letter-height)); }
 }
 
-@keyframes scroll-letter-drop {
-  from { transform: translateY(0); }
-  to { transform: translateY(var(--letter-height)); }
-}
 
-@keyframes scroll-letter-lift {
-  from { transform: translateY(var(--letter-height)); }
-  to { transform: translateY(0); }
-}
 
 /* 系统设置了减少动态效果时，直接显示 / 收起 */
 @media (prefers-reduced-motion: reduce) {
@@ -540,9 +537,7 @@
   .scroll-letter.is-ready .scroll-letter__sheet-wrap,
   .scroll-letter.is-ready .scroll-letter__sheet-inner,
   .scroll-letter.is-closing .scroll-letter__sheet-inner,
-  .scroll-letter.is-ready .scroll-letter__roll--bottom,
   .scroll-letter.is-closing .scroll-letter__sheet-wrap,
-  .scroll-letter.is-closing .scroll-letter__roll--bottom,
   .scroll-letter.is-ready .scroll-letter__pager,
   .scroll-letter__flip,
   .scroll-letter__flip::before {
