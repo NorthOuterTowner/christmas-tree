@@ -314,14 +314,61 @@
   pointer-events: none;
 }
 /* ================= 卷边 ================= */
+/* 卷的粗细（scaleY）随页数变化，与纸面滚动同时长、同缓动 */
 .scroll-letter__roll {
   position: absolute;
   z-index: 3;
   left: 0;
+  pointer-events: none;
+  transition: transform var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1);
+  will-change: transform;
+}
+.scroll-letter__roll > svg {
   display: block;
   overflow: visible;
+}
+
+/* 卷上转动的纸纹：只在翻页时显示。上下边缘淡出，模拟圆柱两侧的透视；左右两端也淡出，接上 SVG 的圆头 */
+.scroll-letter__roll-spin {
+  position: absolute;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+  mask-composite: intersect;
+}
+.scroll-letter.is-turning .scroll-letter__roll-spin {
+  opacity: 1;
+}
+
+/* 纹理条：比卷身高出 --wind-span（所有页的总滚动距离），按 --wind-offset 平移。
+   纸纹是横向拉长的噪声（纤维、斑驳），再加几道不等距的纸层边缘线，转动时能清楚看出卷在转 */
+.scroll-letter__roll-spin-tex {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-1 * var(--wind-span));
+  height: calc(100% + var(--wind-span));
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 34px,
+      rgba(80, 48, 14, 0.55) 34px 35px,
+      rgba(255, 246, 215, 0.4) 35px 36px,
+      transparent 36px 63px,
+      rgba(80, 48, 14, 0.35) 63px 64px,
+      transparent 64px 97px
+    ),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='120'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='0.012 0.22' numOctaves='3' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.21  0 0 0 0 0.07  0 0 0 1.6 -0.55'/></filter><rect width='100%' height='100%' filter='url(%23f)'/></svg>");
+  transform: translateY(var(--wind-offset));
+  transition: transform var(--page-turn) cubic-bezier(0.45, 0, 0.25, 1);
   will-change: transform;
-  pointer-events: none;
 }
 .scroll-letter__roll--top {
   top: 0;
@@ -500,7 +547,9 @@
     animation-delay: 0ms;
   }
   /* 翻页用的是 transition，单独缩短 */
-  .scroll-letter__paper {
+  .scroll-letter__paper,
+  .scroll-letter__roll,
+  .scroll-letter__roll-spin-tex {
     transition-duration: 1ms;
   }
 }

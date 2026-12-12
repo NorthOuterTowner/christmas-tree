@@ -81,8 +81,9 @@ const PaperFilters = ({ id, seed, burn, rough, roughY }: { id: string; seed: num
   </>
 );
 
-// 上端卷边 / 下端纸卷
-const Roll = ({ kind, seed }: { kind: 'top' | 'bottom'; seed: number }) => {
+// 上端卷边 / 下端纸卷。scale 为卷的粗细比例：翻页时纸从一端卷到另一端，上端变粗、下端变细（只改 transform）。
+// 卷上叠一层可移动的纸纹（roll-spin），翻页时随纸面滚动，看起来卷在转动
+const Roll = ({ kind, seed, scale }: { kind: 'top' | 'bottom'; seed: number; scale: number }) => {
   const { width, curl, paperColor } = CONFIG.letter;
   const layout = getScrollLayout(width, curl);
   const m = curl.margin;
@@ -98,8 +99,18 @@ const Roll = ({ kind, seed }: { kind: 'top' | 'bottom'; seed: number }) => {
   );
 
   return (
-    <svg
+    <div
       className={`scroll-letter__roll scroll-letter__roll--${kind}`}
+      style={{
+        width: svgW,
+        height: svgH,
+        // 以卷的中线为原点缩放，变粗变细时仍压在信纸边缘上
+        transformOrigin: `50% ${y0 + d / 2}px`,
+        transform: `scaleY(${scale})`
+      }}
+      aria-hidden="true"
+    >
+    <svg
       width={svgW}
       height={svgH}
       viewBox={`0 0 ${svgW} ${svgH}`}
@@ -166,11 +177,21 @@ const Roll = ({ kind, seed }: { kind: 'top' | 'bottom'; seed: number }) => {
         <path d={shape.lip} fill="none" stroke="#fff4d6" strokeOpacity={0.8} strokeWidth={0.8} strokeLinecap="round" />
       </g>
     </svg>
+    {/* 转动的纸纹：范围是卷身（去掉两端的圆头），纹理条随翻页平移，平移量由 --wind-offset 给出 */}
+    <div
+      className="scroll-letter__roll-spin"
+      style={{ left: m + ROLL_SPIN_INSET, top: y0 + 1, width: width - ROLL_SPIN_INSET * 2, height: d - 2 }}
+    >
+      <div className="scroll-letter__roll-spin-tex" />
+    </div>
+    </div>
   );
 };
 
-// 平铺的信纸，高度与信的内容一致。翻页时飞走 / 飞回的那张纸用同样的种子，看起来是同一张纸；
-// id 不同，避免两份滤镜定义重名
+// 转动纸纹距卷身两端的内缩距离，避开 SVG 画的圆头
+const ROLL_SPIN_INSET = 2;
+
+// 平铺的信纸，高度与信的内容一致。整封信的所有页排在这一张长纸上，翻页时整张纸移动
 const Sheet = ({ height, id }: { height: number; id: string }) => {
   const { width, curl, paperColor } = CONFIG.letter;
   const svgW = width + curl.margin * 2;
@@ -449,6 +470,10 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
 
   const h = paperHeight ?? 0;
   const hasPager = pageCount > 1;
+  // 读到第几页：0 为第一页，1 为最后一页。纸从下端纸卷放出、卷进上端卷边，上端随之变粗、下端变细
+  const progress = pageCount > 1 ? page / (pageCount - 1) : 0;
+  const topScale = 1 + curl.windGrow * progress;
+  const bottomScale = 1 - curl.windGrow * progress;
   // 时间与尺寸通过 CSS 变量传给样式表
   const vars = {
     '--letter-delay': `${delayMs}ms`,
@@ -464,13 +489,18 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
     '--close-top': `${layout.topY0 + curl.top / 2}px`,
     // 翻页按钮放在下端纸卷和它的阴影之上
     '--pager-bottom': `${layout.bottomBelow + layout.rollAboveEdge + curl.shadow * 0.6}px`,
-    '--page-turn': `${pageTurnMs}ms`
+    '--page-turn': `${pageTurnMs}ms`,
+    // 卷上转动纸纹的平移：纸面与卷面不打滑，纸移动多少，卷面就转过多少。
+    // 纸在卷的背面经过，因此看得到的卷正面与纸的移动方向相反：纸上移时卷面纹理下移
+    '--wind-span': `${Math.max(0, pageCount - 1) * h}px`,
+    '--wind-offset': `${page * h}px`
   } as CSSProperties;
   const contentClass = hasPager ? 'scroll-letter__content has-pager' : 'scroll-letter__content';
 
   const classes = ['scroll-letter', `scroll-letter--${side}`];
   if (pages !== null && paperHeight !== null) classes.push('is-ready');   // 分好页、量出高度后才开始展开动画
   if (phase === 'closing') classes.push('is-closing');
+  if (turning) classes.push('is-turning');   // 翻页中：显示卷上转动的纸纹
 
   return (
     <aside className={classes.join(' ')} style={vars} role="dialog" aria-label={title ?? '信件'}>
@@ -523,7 +553,7 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
         </div>
 
         {/* 下端纸卷和信纸露出的边缘由同一个 transform 驱动 */}
-        <Roll kind="bottom" seed={42} />
+        <Roll kind="bottom" seed={42} scale={bottomScale} />
       </div>
 
       {/* 分页用的隐藏测量容器：与信纸同宽同样式，放着各页标题和落款，段落由 useLetterPages 临时插入测量 */}
@@ -533,7 +563,7 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
         <Menu items={menu} disabled measure />
       </div>
 
-      <Roll kind="top" seed={17} />
+      <Roll kind="top" seed={17} scale={topScale} />
 
       <button type="button" className="scroll-letter__close" onClick={close} aria-label="关闭信件">
         ×
