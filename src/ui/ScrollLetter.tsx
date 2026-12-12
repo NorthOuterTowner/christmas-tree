@@ -270,9 +270,11 @@ const Closing = ({ letter, measure }: { letter: LetterContent; measure?: boolean
 );
 
 // 最后一页的按钮组。disabled 用于翻页动画中的那张纸和测量容器，避免被点击或被 Tab 选中
-const Menu = ({ items, onAction, disabled, measure }: {
+// "关闭卷轴"直接调用 onClose，与右上角 × 是同一个函数；其余按钮先记下去向再收起
+const Menu = ({ items, onAction, onClose, disabled, measure }: {
   items: LetterMenuItem[];
   onAction?: (a: LetterMenuItem['action']) => void;
+  onClose?: () => void;
   disabled?: boolean;
   measure?: boolean;
 }) => (
@@ -282,7 +284,10 @@ const Menu = ({ items, onAction, disabled, measure }: {
         key={item.action}
         type="button"
         className="scroll-letter__menu-btn"
-        onClick={() => onAction?.(item.action)}
+        // 鼠标点击时不让按钮获得焦点：按钮在 overflow: hidden 的裁剪窗口里，
+        // 获得焦点后浏览器可能为了让它可见而滚动裁剪窗口，收起时纸面会错位。键盘操作不受影响
+        onMouseDown={e => e.preventDefault()}
+        onClick={() => (item.action === 'close' ? onClose?.() : onAction?.(item.action))}
         disabled={disabled}
         tabIndex={disabled ? -1 : undefined}
       >
@@ -293,18 +298,19 @@ const Menu = ({ items, onAction, disabled, measure }: {
 );
 
 // 分页后的一页：由标题、段落、落款、按钮组几种内容块组成
-const PageBody = ({ letter, blocks, menu, onAction, inert }: {
+const PageBody = ({ letter, blocks, menu, onAction, onClose, inert }: {
   letter: LetterContent;
   blocks: LetterBlock[];
   menu: LetterMenuItem[];
   onAction?: (a: LetterMenuItem['action']) => void;
+  onClose?: () => void;
   inert?: boolean;
 }) => (
   <>
     {blocks.map((b, i) => {
       if (b.kind === 'title') return <Heading key={i} text={b.text} />;
       if (b.kind === 'closing') return <Closing key={i} letter={letter} />;
-      if (b.kind === 'menu') return <Menu key={i} items={menu} onAction={onAction} disabled={inert} />;
+      if (b.kind === 'menu') return <Menu key={i} items={menu} onAction={onAction} onClose={onClose} disabled={inert} />;
       return <p key={i} className={paraClassName(b)}>{b.text}</p>;
     })}
   </>
@@ -375,11 +381,11 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
   const measureRef = useRef<HTMLDivElement>(null);
   // 按信纸的最大高度自动分页：内容放不下时接到下一页，不再出现滚动条
   const pages = useLetterPages(letter, measureRef, maxHeightVh, variant);
-  // 点击按钮：先通知 App 记下选择，再收起卷轴；App 在收起结束（onClosed）后展开目标卷轴。
-  // "关闭卷轴"没有去向，只收起
+  // 前往其他卷轴：先通知 App 记下去向，再按 × 的方式收起；App 在收起结束（onClosed）后展开目标卷轴。
+  // "关闭卷轴"不经过这里，直接用 close（与 × 相同）
   const onMenu = useCallback((action: LetterMenuItem['action']) => {
-    if (phase !== 'open') return;
-    if (action !== 'close') onMenuAction?.(action);
+    if (phase !== 'open' || action === 'close') return;
+    onMenuAction?.(action);
     close();
   }, [phase, onMenuAction, close]);
   const pageCount = pages?.length ?? 0;
@@ -471,7 +477,14 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
           else if (e.animationName === 'scroll-letter-hide') setPhase('closed');
         }}
       >
-        <div className="scroll-letter__sheet-clip">
+        {/* 裁剪窗口不应被滚动（翻页靠 transform）；键盘聚焦等原因让它滚动时立即复位，否则纸面会错位 */}
+        <div
+          className="scroll-letter__sheet-clip"
+          onScroll={e => {
+            e.currentTarget.scrollTop = 0;
+            e.currentTarget.scrollLeft = 0;
+          }}
+        >
         <div className="scroll-letter__sheet-inner">
           {/* 整卷纸：一张 页数 × 页高 的长羊皮纸，各页内容从上到下依次排在上面。
               当前页对准两道卷边之间的窗口；翻页时整卷纸上移 / 下移一页，纸面的斑驳随纸一起移动，
@@ -488,7 +501,7 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
               <div key={i} className={`${contentClass} scroll-letter__content--page`}>
                 <div className={isMenuPage(blocks) ? 'scroll-letter__page-body scroll-letter__page--menu' : 'scroll-letter__page-body'}>
                   {/* 非当前页的按钮不可点、不可聚焦 */}
-                  <PageBody letter={letter} blocks={blocks} menu={menu} onAction={onMenu} inert={i !== page || turning} />
+                  <PageBody letter={letter} blocks={blocks} menu={menu} onAction={onMenu} onClose={close} inert={i !== page || turning} />
                 </div>
               </div>
             ))}
