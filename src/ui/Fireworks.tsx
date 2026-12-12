@@ -47,7 +47,7 @@ export const Fireworks = ({ onDone }: { onDone: () => void }) => {
       {bursts.map((b, i) => (
         <div
           key={i}
-          className="fw-burst"
+          className={`fw-burst fw-burst--${b.kind}`}
           style={{
             '--x': `${b.x}vw`,
             '--y': `${b.y}vh`,
@@ -60,6 +60,7 @@ export const Fireworks = ({ onDone }: { onDone: () => void }) => {
         >
           <span className="fw-trail" />
           <span className="fw-flash" />
+          <span className="fw-glow" />
           <span className="fw-explode">
             {b.particles.map((p, j) => (
               <span
@@ -69,7 +70,8 @@ export const Fireworks = ({ onDone }: { onDone: () => void }) => {
                   '--a': `${p.angle}deg`,
                   '--d': `${p.distance}px`,
                   '--len': `${p.length}px`,
-                  '--ph': p.hue
+                  '--ph': p.hue,
+                  '--pl': `${b.life * p.lifeScale}ms`
                 } as CSSProperties}
               />
             ))}

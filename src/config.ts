@@ -157,8 +157,8 @@ export const CONFIG = {
     // 每次启动都用随机数重新计算每朵烟花的位置、颜色、大小和时间
     durationMs: 7000,        // 烟花总时长，所有烟花都在这段时间内放完
     fadeMs: 900,             // 放完后背景淡出的时长
-    bursts: 16,              // 烟花朵数
-    particles: [26, 38] as [number, number],   // 每朵烟花外圈的火花数（随机取值范围，下同）
+    bursts: 14,              // 烟花朵数
+    particles: [40, 56] as [number, number],   // 每朵烟花的火花数（随机取值范围，下同）。火花是球面投影，太少会显得稀疏
     radius: [90, 180] as [number, number],     // 炸开的半径（像素）
     rise: [600, 950] as [number, number],      // 升空时间（毫秒）
     life: [1300, 1800] as [number, number],    // 炸开后火花飞散、熄灭的时间（毫秒）
