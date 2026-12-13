@@ -1,9 +1,10 @@
 // 开场烟花：有卷轴信时铺满背景，放满 CONFIG.fireworks.durationMs 后淡出并移除。
 // 全部用 CSS 动画绘制（样式在 fireworks.css），只改 transform / opacity，由合成线程执行，不影响卷轴动画。
-// 每次挂载都重新随机编排（lib/fireworks.ts）
+// 每次挂载都重新随机编排（lib/fireworks.ts），同时播放烟花音效（lib/fireworkSound.ts）
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { CONFIG } from '../config';
+import { startFireworksSound } from '../lib/fireworkSound';
 import { createFireworksShow } from '../lib/fireworks';
 import './fireworks.css';
 
@@ -25,14 +26,18 @@ export const Fireworks = ({ onDone }: { onDone: () => void }) => {
       return;
     }
     const { durationMs, fadeMs } = CONFIG.fireworks;
+    // 音效与画面同时开始；放完时随画面一起淡出
+    const stopSound = startFireworksSound();
     const t1 = window.setTimeout(() => {
       setFading(true);
+      stopSound(fadeMs);
       onDone();
     }, durationMs);
     const t2 = window.setTimeout(() => setGone(true), durationMs + fadeMs);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      stopSound();
     };
   }, [onDone, reduced]);
 
