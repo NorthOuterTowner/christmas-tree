@@ -32,56 +32,56 @@ $ReleaseDir = Join-Path $Root 'release'
 
 function Write-Step([string]$Message) {
     Write-Host ''
-    Write-Host "==> $Message" -ForegroundColor Yellow
+    Write-Host "===== $Message =====" -ForegroundColor Yellow
 }
 
 function Fail([string]$Message) {
     Write-Host ''
-    Write-Host "[失败] $Message" -ForegroundColor Red
+    Write-Host "[Failure] $Message" -ForegroundColor Red
     exit 1
 }
 
 function Assert-Command([string]$Name, [string]$Hint) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
-        Fail "未找到 $Name。$Hint"
+        Fail "$Name Not Found。$Hint"
     }
 }
 
-# 运行外部命令；退出码非 0 时中止打包
+# Execute Command Outer
 function Invoke-Native([string]$File, [string[]]$ArgList) {
     Write-Host "> $File $($ArgList -join ' ')" -ForegroundColor DarkGray
     & $File @ArgList
     if ($LASTEXITCODE -ne 0) {
-        Fail "命令执行失败（退出码 $LASTEXITCODE）：$File $($ArgList -join ' ')"
+        Fail "Command executed failure ( exit code $LASTEXITCODE ): $File $($ArgList -join ' ')"
     }
 }
 
 $startTime = Get-Date
 
 # ---------------------------------------------------------------------------
-Write-Step '检查构建环境'
-Assert-Command 'node'  '请先安装 Node.js 18 或更高版本：https://nodejs.org/'
-Assert-Command 'npm'   '请先安装 Node.js（自带 npm）：https://nodejs.org/'
-Assert-Command 'cargo' '请先安装 Rust：https://rustup.rs/'
-Assert-Command 'rustc' '请先安装 Rust：https://rustup.rs/'
+Write-Step 'Examine Building Environment'
+Assert-Command 'node'  'Install Node.js 18 or above firstly: https://nodejs.org/'
+Assert-Command 'npm'   'Install Node.js ( with npm ) firstly: https://nodejs.org/'
+Assert-Command 'cargo' 'Install Rust firstly: https://rustup.rs/'
+Assert-Command 'rustc' 'Install Rust firstly: https://rustup.rs/'
 Write-Host "node  $(node -v)"
 Write-Host "npm   $(npm -v)"
 Write-Host "$(rustc --version)"
 
 if (-not (Test-Path $IconSource)) {
-    Fail "未找到图标文件：$IconSource"
+    Fail "Icon file not found: $IconSource"
 }
 
 # ---------------------------------------------------------------------------
-Write-Step '安装前端依赖'
+Write-Step 'Install Frontend Dependencies'
 if ($SkipInstall) {
-    Write-Host '已跳过（-SkipInstall）'
+    Write-Host 'Skipped(-SkipInstall)'
 } else {
     Invoke-Native 'npm' @('install', '--no-audit', '--no-fund')
 }
 
 # ---------------------------------------------------------------------------
-Write-Step '生成应用图标（来源：public/christmas-icon.png）'
+Write-Step 'Generate Icon of Application ( Source: public/christmas-icon.png )'
 $IconDir  = Join-Path $Root 'src-tauri\icons'
 $IconIco  = Join-Path $IconDir 'icon.ico'
 
@@ -95,21 +95,21 @@ if (-not $needIcon) {
 if ($needIcon) {
     Invoke-Native 'npx' @('--no-install', 'tauri', 'icon', $IconSource)
 } else {
-    Write-Host '图标已是最新图标，跳过生成'
+    Write-Host 'Icons is lately, skip icon generating.'
 }
 
 # ---------------------------------------------------------------------------
-Write-Step '构建并打包桌面应用（首次编译 Rust 依赖需要几分钟）'
-# beforeBuildCommand（npm run build:web）会先构建前端到 dist/
+Write-Step 'Build and Package Desktop Application(Compile Rust dependencies need several minutes firstly)'
+# beforeBuildCommand（npm run build:web）will build frontend to 'dist/' firstly
 Invoke-Native 'npx' @('--no-install', 'tauri', 'build', '--bundles', 'nsis')
 
 # ---------------------------------------------------------------------------
-Write-Step '收集安装包'
+Write-Step 'Collection Installation Package'
 $installer = Get-ChildItem -Path $BundleDir -Filter '*-setup.exe' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1
 if (-not $installer) {
-    Fail "未在 $BundleDir 中找到安装包"
+    Fail "Find installation package in $BundleDir is missing."
 }
 
 New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
@@ -119,6 +119,6 @@ Copy-Item -Path $installer.FullName -Destination $target -Force
 $elapsed = [int]((Get-Date) - $startTime).TotalSeconds
 $sizeMb = [math]::Round($installer.Length / 1MB, 1)
 Write-Host ''
-Write-Host "打包完成，用时 $elapsed 秒。" -ForegroundColor Green
-Write-Host "安装包：$target（$sizeMb MB）" -ForegroundColor Green
-Write-Host '把这个 .exe 发给对方，双击安装即可。'
+Write-Host "Package Finished, using $elapsed seconds totally" -ForegroundColor Green
+Write-Host "Installer: $target（$sizeMb MB）" -ForegroundColor Green
+Write-Host 'Send this .exe to release the new application then.'
