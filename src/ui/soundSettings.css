@@ -1,0 +1,201 @@
+/* 声音设置：齿轮按钮沿用 hud.css 中的 .hud-scroll-btn / .hud-volume__btn，这里是图标和模态弹窗 */
+
+/* ---------- 齿轮图标 ---------- */
+.sound-settings__gear-teeth rect {
+  fill: currentColor;
+}
+.sound-settings__gear-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+}
+
+/* ---------- 背景：整屏变暗 ---------- */
+/* 不用 backdrop-filter 模糊：模糊会让后面的 3D 画面每帧都重新计算 */
+.sound-settings {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  animation: sound-settings-fade 200ms ease-out both;
+}
+
+/* ---------- 弹窗：羊皮纸卡片，配色与卷轴、按钮一致 ---------- */
+.sound-settings__dialog {
+  position: relative;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 48px));
+  padding: 22px 26px 20px;
+  border: 1px solid #7a5426;
+  border-radius: 4px;
+  background-color: #e8d09b;
+  background-image:
+    radial-gradient(ellipse at 50% 40%, rgba(255, 246, 215, 0.55) 0%, rgba(255, 246, 215, 0) 70%),
+    linear-gradient(to bottom, rgba(255, 248, 225, 0.5) 0%, rgba(255, 248, 225, 0) 40%, rgba(110, 70, 28, 0.2) 100%);
+  box-shadow:
+    inset 0 0 0 4px rgba(232, 208, 155, 0.9),
+    inset 0 0 0 5px rgba(122, 84, 38, 0.45),
+    inset 0 0 28px rgba(92, 52, 16, 0.45),
+    0 12px 28px rgba(0, 0, 0, 0.6);
+  color: #3b2412;
+  font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'STSong', 'SimSun', 'Songti SC', serif;
+  animation: sound-settings-pop 220ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.sound-settings__dialog:focus {
+  outline: none;
+}
+
+.sound-settings__title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: normal;
+  line-height: 1.4;
+  letter-spacing: 3px;
+  text-align: center;
+  color: #5a2a0e;
+}
+
+.sound-settings__hint {
+  margin: 0 0 18px;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.7;
+}
+
+/* 每一项：第一行为名称和百分比，第二行为滑块 */
+.sound-settings__row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  row-gap: 4px;
+  margin-bottom: 14px;
+}
+.sound-settings__label {
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+.sound-settings__value {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #5a2a0e;
+}
+
+/* ---------- 滑块：深色凹槽，已有音量的部分为深红色，滑块为火漆色圆点（与音量轴一致） ---------- */
+.sound-settings__range {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.sound-settings__range:focus {
+  outline: none;
+}
+.sound-settings__range:focus-visible {
+  outline: 2px solid #8b1a1a;
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.sound-settings__range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, #5e0a12 0, #a91c28 var(--v), rgba(90, 51, 21, 0.35) var(--v));
+  box-shadow: inset 0 1px 2px rgba(40, 20, 5, 0.6);
+}
+.sound-settings__range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #e2545b 0%, #a91c28 50%, #5e0a12 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 220, 200, 0.25),
+    0 1px 2px rgba(40, 10, 5, 0.6);
+}
+
+.sound-settings__range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(90, 51, 21, 0.35);
+  box-shadow: inset 0 1px 2px rgba(40, 20, 5, 0.6);
+}
+.sound-settings__range::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, #5e0a12, #a91c28);
+}
+.sound-settings__range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #e2545b 0%, #a91c28 50%, #5e0a12 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 220, 200, 0.25),
+    0 1px 2px rgba(40, 10, 5, 0.6);
+}
+
+/* ---------- 按钮 ---------- */
+.sound-settings__done {
+  display: block;
+  min-width: 96px;
+  margin: 8px auto 0;
+}
+
+/* 右上角的 ×：与卷轴的关闭按钮相同，墨线画的小圆圈 */
+.sound-settings__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(90, 51, 21, 0.75);
+  border-radius: 50%;
+  background: rgba(240, 222, 180, 0.85);
+  color: #5a3315;
+  font-family: Georgia, serif;
+  font-size: 15px;
+  line-height: 19px;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.sound-settings__close:hover {
+  border-color: #8b1a1a;
+  background: #8b1a1a;
+  color: #f5e6c3;
+}
+.sound-settings__close:focus:not(:focus-visible) {
+  outline: none;
+}
+.sound-settings__close:focus-visible {
+  outline: 2px solid #8b1a1a;
+  outline-offset: 2px;
+}
+
+@keyframes sound-settings-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sound-settings-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sound-settings,
+  .sound-settings__dialog {
+    animation: none;
+  }
+}

@@ -2,10 +2,11 @@
 import type { ReactNode } from 'react';
 import { SCROLL_SHORTCUTS } from '../lib/letterGuide';
 import type { LetterMenuAction } from '../lib/letterGuide';
+import { SoundSettings } from './SoundSettings';
 import { VolumeControl } from './VolumeControl';
 import './hud.css';
 
-// 右下角的按钮栏：children 放在摄像头按钮左侧，音量控制在最右侧。
+// 右下角的按钮栏：children 放在摄像头按钮左侧，之后是音量控制和声音设置。
 // 层级高于卷轴（z-index 20），音量轴向上弹出时不会被右侧卷轴挡住
 export const DebugButton = ({ active, onToggle, children }: { active: boolean; onToggle: () => void; children?: ReactNode }) => (
   <div style={{ position: 'absolute', bottom: '30px', right: '40px', zIndex: 30, display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -20,6 +21,7 @@ export const DebugButton = ({ active, onToggle, children }: { active: boolean; o
       {active ? '隐藏摄像头' : '显示摄像头'}
     </button>
     <VolumeControl />
+    <SoundSettings />
   </div>
 );
 

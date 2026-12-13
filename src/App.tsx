@@ -13,6 +13,7 @@ import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GestureController } from './gesture/GestureController';
 import { createHandMotion } from './gesture/handTracking';
+import { useAmbience } from './hooks/useAmbience';
 import { useAudioUnlock } from './hooks/useAudioUnlock';
 import { useLetter } from './hooks/useLetter';
 import { CONFIG } from './config';
@@ -48,6 +49,10 @@ export default function GrandTreeApp() {
   const onLetterSettled = useCallback(() => setLetterSettled(true), []);
   const onFireworksDone = useCallback(() => setFireworksDone(true), []);
   const onSceneReady = useCallback(() => setSceneVisible(true), []);
+
+  // 背景音（暴风雪、圣诞音乐）在烟花结束后随即开始；没有信时没有烟花，直接开始。
+  // 暴风雪只在树聚合时有声音
+  useAmbience(letter === null || fireworksDone, sceneState === 'FORMED');
 
   // 当前显示的卷轴：letter 为左侧的信，features / devlog 为右侧卷轴，null 为都不显示。
   // 点击卷轴末尾的按钮时先记下去向，等当前卷轴收起后再展开目标卷轴；

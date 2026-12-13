@@ -92,7 +92,7 @@ export const MessageCard = ({ handMotion }: { handMotion: MutableRefObject<HandM
       const source = ctx.createBufferSource(); source.buffer = buffer;
       const analyser = ctx.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.7;
       // 分析器在总音量之前：静音时语音条的波形仍会跳动
-      source.connect(analyser); analyser.connect(getAudioOutput());
+      source.connect(analyser); analyser.connect(getAudioOutput('voice'));
       const audio: PlayingAudio = { source, analyser, startAt: ctx.currentTime, duration: buffer.duration, ended: false };
       source.onended = () => { audio.ended = true; };
       source.start();

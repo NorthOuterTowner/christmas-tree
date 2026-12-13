@@ -20,6 +20,7 @@ import type { LetterMenuAction, LetterMenuItem } from '../lib/letterGuide';
 import { paraClassName } from '../lib/letterPages';
 import type { LetterBlock, ScrollVariant } from '../lib/letterPages';
 import { createRollShape, createSeamLines, getScrollLayout } from '../lib/parchment';
+import { playParchment } from '../lib/sounds';
 import './scrollLetter.css';
 
 type Phase = 'open' | 'closing' | 'closed';
@@ -539,6 +540,12 @@ export const ScrollLetter = ({ letter, side = 'left', variant = 'letter', menu, 
     <aside className={classes.join(' ')} style={vars} role="dialog" aria-label={title ?? '信件'}>
       <div
         className="scroll-letter__sheet-wrap"
+        // 展开 / 收起动画真正开始时（展开带延迟）播放羊皮纸音效，动画结束时淡出
+        onAnimationStart={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.animationName === 'scroll-letter-reveal') playParchment(unrollMs);
+          else if (e.animationName === 'scroll-letter-hide') playParchment(unrollMs / 2);
+        }}
         onAnimationEnd={(e) => {
           // 只响应外层自身的动画（内层反向平移的动画也会冒泡到这里）
           if (e.target !== e.currentTarget) return;

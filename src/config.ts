@@ -145,10 +145,36 @@ export const CONFIG = {
     pointExitMs: 400         // 持续丢失这么久才算"放下"，防止识别闪断导致便签来回飞
   },
   volume: {
-    // 右下角喇叭按钮的音量（0~1）。所有声音（开场烟花音效、语音条）都经过同一个总音量节点
+    // 右下角喇叭按钮的总音量（0~1）。所有声音都经过同一个总音量节点
     initial: 0.8,            // 启动时的音量
     step: 0.05,              // 键盘方向键每次调节的幅度
-    restore: 0.5             // 音量被拖到 0 后再点喇叭取消静音时恢复到的音量
+    restore: 0.5,            // 音量被拖到 0 后再点喇叭取消静音时恢复到的音量
+    // 声音设置弹窗中各类声音的默认比例（0~1）。实际音量 = 总音量 × 比例
+    channels: {
+      blizzard: 0.75,        // 暴风雪
+      music: 0.75,           // 圣诞背景音乐
+      voice: 1               // 语音条
+    }
+  },
+  sounds: {
+    // 背景音与卷轴音效（public/sound-effect/），音量都受总音量影响
+    blizzard: {
+      // 暴风雪：烟花结束后开始循环播放；树聚合时淡入到正常音量，散开后逐渐降到 0。比例见 volume.channels.blizzard
+      url: '/sound-effect/blizzard.mp3',
+      fadeInMs: 1500,        // 聚合后升到正常音量的时长
+      fadeOutMs: 2500        // 散开后降到 0 的时长
+    },
+    music: {
+      // 圣诞背景音乐：烟花结束后随即开始循环播放。比例见 volume.channels.music
+      url: '/sound-effect/christmas-background.mp3',
+      fadeInMs: 2000         // 开始时淡入的时长，与烟花淡出衔接
+    },
+    parchment: {
+      // 羊皮纸：卷轴展开、收起时播放，动画结束时淡出
+      url: '/sound-effect/the-crunch-of-old-parchment.mp3',
+      gain: 0.75,            // 原始音量的 75%（不在设置弹窗中调节）
+      fadeMs: 250            // 动画结束后淡出的时长
+    }
   },
   messages: {
     // 食指朝上时飞到用户面前的文字便签 / 语音条
