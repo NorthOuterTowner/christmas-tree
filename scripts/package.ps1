@@ -82,7 +82,21 @@ if ($SkipInstall) {
 
 # ---------------------------------------------------------------------------
 Write-Step '生成应用图标（来源：public/christmas-icon.png）'
-Invoke-Native 'npx' @('--no-install', 'tauri', 'icon', $IconSource)
+$IconDir  = Join-Path $Root 'src-tauri\icons'
+$IconIco  = Join-Path $IconDir 'icon.ico'
+
+$needIcon = -not (Test-Path $IconIco)
+if (-not $needIcon) {
+    $srcTime = (Get-Item $IconSource).LastWriteTime
+    $icoTime = (Get-Item $IconIco).LastWriteTime
+    $needIcon = $srcTime -gt $icoTime
+}
+
+if ($needIcon) {
+    Invoke-Native 'npx' @('--no-install', 'tauri', 'icon', $IconSource)
+} else {
+    Write-Host '图标已是最新图标，跳过生成'
+}
 
 # ---------------------------------------------------------------------------
 Write-Step '构建并打包桌面应用（首次编译 Rust 依赖需要几分钟）'
