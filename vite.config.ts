@@ -12,7 +12,7 @@ import path from 'node:path'
 const MEDIA_MANIFESTS: { dir: string; extensions: string[] }[] = [
   { dir: 'photos', extensions: ['.jpg', '.jpeg', '.png', '.webp'] }, // top.* 为树顶照片，其余为树身照片
   { dir: 'notes', extensions: ['.txt'] },
-  { dir: 'voices', extensions: ['.wav', '.mp3'] },
+  { dir: 'voices', extensions: ['.m4a', '.mp3'] },
 ]
 const MANIFEST_NAME = 'index.json'
 

@@ -12,7 +12,7 @@
 export const PHOTO_DIR = '/photos';
 export const TOP_PHOTO_NAME = 'top';
 
-// 便签 (public/notes/，.txt，UTF-8) / 语音 (public/voices/，.wav/.mp3)
+// 便签 (public/notes/，.txt，UTF-8) / 语音 (public/voices/，.m4a/.mp3)
 // 伸出食指（Pointing_Up）时从中随机挑一条展示。
 export const NOTE_DIR = '/notes';
 export const VOICE_DIR = '/voices';
