@@ -49,6 +49,149 @@
   outline-offset: 2px;
 }
 
+/* ================= 音量控制 ================= */
+.hud-volume {
+  position: relative;
+  display: flex;
+}
+
+/* 喇叭按钮：与其他按钮同样的羊皮纸卷签，做成正方形 */
+.hud-volume__btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+}
+.hud-volume__btn svg {
+  width: 20px;
+  height: 20px;
+}
+.hud-volume__speaker {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.hud-volume__wave,
+.hud-volume__mute {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.hud-volume__mute {
+  stroke: #8b1a1a;
+}
+
+/* 弹出的音量轴：在按钮正上方。下方的 padding 是透明的"桥"，鼠标从按钮移到音量轴的途中不会离开悬停区域。
+   隐藏时延迟一小段时间，鼠标短暂移出也不会立刻消失 */
+.hud-volume__popup {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  padding-bottom: 10px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 6px);
+  transition:
+    opacity 0.18s ease-out 0.2s,
+    transform 0.18s ease-out 0.2s,
+    visibility 0s linear 0.38s;
+}
+.hud-volume:hover .hud-volume__popup,
+.hud-volume.is-dragging .hud-volume__popup,
+.hud-volume:has(:focus-visible) .hud-volume__popup {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition-delay: 0s;
+}
+
+.hud-volume__panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-width: 40px;
+  padding: 8px 6px 14px;
+  border: 1px solid #7a5426;
+  border-radius: 3px;
+  background-color: #e8d09b;
+  background-image: linear-gradient(to bottom, rgba(255, 248, 225, 0.6) 0%, rgba(255, 248, 225, 0) 45%, rgba(110, 70, 28, 0.22) 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(232, 208, 155, 0.9),
+    inset 0 0 0 3px rgba(122, 84, 38, 0.45),
+    0 4px 8px rgba(0, 0, 0, 0.5);
+  color: #5a2a0e;
+  font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'STSong', 'SimSun', 'Songti SC', serif;
+}
+
+/* 轴顶部的音量数值 */
+.hud-volume__value {
+  min-width: 2em;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+  user-select: none;
+}
+
+/* 可点击、拖动的区域比轴本身宽，便于操作；--v 为当前音量（0~1） */
+.hud-volume__track {
+  position: relative;
+  width: 26px;
+  height: 110px;
+  border-radius: 3px;
+  cursor: pointer;
+  touch-action: none;
+}
+.hud-volume__track:focus {
+  outline: none;
+}
+.hud-volume__track:focus-visible {
+  outline: 2px solid #8b1a1a;
+  outline-offset: 4px;
+}
+
+/* 轴：压进纸面的一道深色凹槽，已有音量的部分为深红色 */
+.hud-volume__rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(90, 51, 21, 0.35);
+  box-shadow: inset 0 1px 2px rgba(40, 20, 5, 0.6);
+  transform: translateX(-50%);
+}
+.hud-volume__fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, #5e0a12, #a91c28);
+  transform: scaleY(var(--v));
+  transform-origin: 50% 100%;
+}
+
+/* 滑块：火漆色的小圆点，与信末尾的火漆印呼应 */
+.hud-volume__thumb {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--v) * 100%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #e2545b 0%, #a91c28 50%, #5e0a12 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 220, 200, 0.25),
+    0 1px 2px rgba(40, 10, 5, 0.6);
+  transform: translate(-50%, 50%);
+  pointer-events: none;
+}
+
 @keyframes hud-scroll-btn-in {
   from { opacity: 0; }
   to { opacity: 1; }

@@ -1,12 +1,14 @@
-// 界面覆盖层：右下角的卷轴快捷按钮和 DEBUG 按钮、顶部 AI 状态
+// 界面覆盖层：右下角的卷轴快捷按钮、摄像头按钮和音量控制，顶部 AI 状态
 import type { ReactNode } from 'react';
 import { SCROLL_SHORTCUTS } from '../lib/letterGuide';
 import type { LetterMenuAction } from '../lib/letterGuide';
+import { VolumeControl } from './VolumeControl';
 import './hud.css';
 
-// 右下角的按钮栏：children 放在摄像头按钮左侧
+// 右下角的按钮栏：children 放在摄像头按钮左侧，音量控制在最右侧。
+// 层级高于卷轴（z-index 20），音量轴向上弹出时不会被右侧卷轴挡住
 export const DebugButton = ({ active, onToggle, children }: { active: boolean; onToggle: () => void; children?: ReactNode }) => (
-  <div style={{ position: 'absolute', bottom: '30px', right: '40px', zIndex: 10, display: 'flex', alignItems: 'center', gap: '10px' }}>
+  <div style={{ position: 'absolute', bottom: '30px', right: '40px', zIndex: 30, display: 'flex', alignItems: 'center', gap: '10px' }}>
     {children}
     {/* 样式与卷轴快捷按钮一致；打开摄像头画面时显示为按下状态 */}
     <button
@@ -17,6 +19,7 @@ export const DebugButton = ({ active, onToggle, children }: { active: boolean; o
     >
       {active ? '隐藏摄像头' : '显示摄像头'}
     </button>
+    <VolumeControl />
   </div>
 );
 

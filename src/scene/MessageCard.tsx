@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { MathUtils } from 'three';
 import { CONFIG, NOTE_DIR, VOICE_DIR } from '../config';
 import { loadManifest, loadNoteText } from '../lib/assets';
-import { getAudioContext, loadAudioBuffer, peekAudioContext } from '../lib/audio';
+import { getAudioContext, getAudioOutput, loadAudioBuffer, peekAudioContext } from '../lib/audio';
 import { drawNote, drawVoice } from '../lib/messageCanvas';
 import type { HandMotion } from '../types';
 
@@ -91,7 +91,8 @@ export const MessageCard = ({ handMotion }: { handMotion: MutableRefObject<HandM
       if (token !== st.current.token) return;
       const source = ctx.createBufferSource(); source.buffer = buffer;
       const analyser = ctx.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.7;
-      source.connect(analyser); analyser.connect(ctx.destination);
+      // 分析器在总音量之前：静音时语音条的波形仍会跳动
+      source.connect(analyser); analyser.connect(getAudioOutput());
       const audio: PlayingAudio = { source, analyser, startAt: ctx.currentTime, duration: buffer.duration, ended: false };
       source.onended = () => { audio.ended = true; };
       source.start();

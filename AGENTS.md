@@ -66,6 +66,7 @@ src/
 │  └─ parchment.ts             羊皮卷卷边的轮廓路径、卷边与信纸的相对位置
 └─ ui/
    ├─ Hud.tsx                  右下角按钮栏（卷轴快捷按钮、摄像头按钮，样式在 hud.css）、AI 状态文字
+   ├─ VolumeControl.tsx        右下角的音量控制（喇叭按钮、悬停弹出的垂直音量轴）
    ├─ Fireworks.tsx            开场烟花（样式在 fireworks.css，随机编排在 lib/fireworks.ts）
    └─ ScrollLetter.tsx         启动时左侧展开的羊皮卷信（样式在 scrollLetter.css）
 vite.config.ts                 media-manifest 与 prune-public-assets 两个构建插件
@@ -101,6 +102,7 @@ scripts/package.ps1            一键打包脚本
 | 支持的文件后缀（照片、便签、语音） | `vite.config.ts` 的 `MEDIA_MANIFESTS` |
 | 更换环境贴图 | `src/config.ts` 的 `ENVIRONMENT_HDR`，同时修改 `vite.config.ts` 中 `PRUNE_PUBLIC_DIRS` 的 `keep` |
 | 界面按钮和状态文字 | `src/ui/Hud.tsx` |
+| 音量控制 | 界面在 `src/ui/VolumeControl.tsx`，样式在 `src/ui/hud.css`，参数在 `CONFIG.volume`；总音量节点在 `src/lib/audio.ts`。新增的声音必须连到 `getAudioOutput()` 而不是 `ctx.destination`，否则不受音量控制 |
 | 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。展开 / 收起时 `scroll-letter__sheet-wrap` 带着裁剪窗口和下端纸卷一起平移，内层反向平移使信纸不动；所有页排在同一张长纸 `scroll-letter__paper` 上，翻页时整张纸在两道卷边之间滚动一页；两道卷边同时按 `curl.windGrow` 变粗 / 变细。卷分三层：底层轮廓、可转动的卷面 `scroll-letter__roll-surface`（纸纹和纸边线画在一条长纸纹上，翻页时 `roll-tex` 平移，展开 / 收起时下端纸卷的 `roll-unwind` 平移）、顶层明暗；明暗不随转动移动 |
 | 信末尾的按钮、右侧卷轴（功能说明、开发日志） | 按钮文字和内容在 `src/lib/letterGuide.ts`；各卷轴末尾的按钮在 `LETTER_MENUS`；切换流程在 `src/App.tsx` 的 `activeScroll`（当前卷轴收起后再挂载目标卷轴，右侧卷轴为 `side="right" variant="panel"`）。新增提交后在 `DEVLOG` 末尾追加一行 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
