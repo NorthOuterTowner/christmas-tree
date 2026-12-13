@@ -171,11 +171,11 @@ export const CONFIG = {
     x: [6, 94] as [number, number],            // 炸开位置的横坐标范围（占窗口宽度的百分比）
     y: [10, 50] as [number, number],           // 炸开位置的纵坐标范围（占窗口高度的百分比）
     hues: [0, 18, 42, 52, 120, 175, 200, 275, 320], // 烟花颜色的色相（HSL），每朵随机挑一到两种
-    // 烟花音效（public/sound-effect/）：烟花开始时同时播放，repeat 为首尾相接连续播放的遍数。
+    // 烟花音效（public/sound-effect/）：delayMs 为烟花开始后多久开始播放，repeat 为首尾相接连续播放的遍数。
     // 放完 durationMs 后随画面一起在 fadeMs 内淡出；音量受右下角的音量控制影响
     sounds: [
-      { url: '/sound-effect/multi-fireworks.mp3', repeat: 2 },  // 约 3 秒，连续播放两遍
-      { url: '/sound-effect/single-firework.mp3', repeat: 1 }   // 约 6 秒，播放一遍
+      { url: '/sound-effect/multi-fireworks.mp3', delayMs: 1000, repeat: 2 },  // 约 3 秒，第 1 秒开始，连续播放两遍
+      { url: '/sound-effect/single-firework.mp3', delayMs: 0, repeat: 1 }      // 约 6 秒，一开始就播放，播放一遍
     ]
   },
   startup: {

@@ -108,7 +108,7 @@ scripts/package.ps1            一键打包脚本
 | 信末尾的按钮、右侧卷轴（功能说明、开发日志） | 按钮文字和内容在 `src/lib/letterGuide.ts`；各卷轴末尾的按钮在 `LETTER_MENUS`；切换流程在 `src/App.tsx` 的 `activeScroll`（当前卷轴收起后再挂载目标卷轴，右侧卷轴为 `side="right" variant="panel"`）。新增提交后在 `DEVLOG` 末尾追加一行 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
 | 开场烟花（数量、颜色、时长、位置范围） | `src/config.ts` 的 `CONFIG.fireworks`；随机编排在 `src/lib/fireworks.ts`，绘制在 `src/ui/Fireworks.tsx` 与 `src/ui/fireworks.css`。动画同样只能改 `transform` / `opacity` |
-| 开场烟花音效（文件、重复遍数） | `CONFIG.fireworks.sounds`，音频在 `public/sound-effect/`；按时间轴播放的逻辑在 `src/lib/fireworkSound.ts`。桌面端能在启动时自动出声，依赖 `src-tauri/tauri.conf.json` 中 `additionalBrowserArgs` 的 `--autoplay-policy=no-user-gesture-required`，修改该项时要保留前面默认的 `--disable-features=...` |
+| 开场烟花音效（文件、开始时间、重复遍数） | `CONFIG.fireworks.sounds`，音频在 `public/sound-effect/`；按时间轴播放的逻辑在 `src/lib/fireworkSound.ts`。桌面端能在启动时自动出声，依赖 `src-tauri/tauri.conf.json` 中 `additionalBrowserArgs` 的 `--autoplay-policy=no-user-gesture-required`，修改该项时要保留前面默认的 `--disable-features=...` |
 | 启动顺序（先卷轴和烟花、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
 | 打包流程 | `scripts/package.ps1` |

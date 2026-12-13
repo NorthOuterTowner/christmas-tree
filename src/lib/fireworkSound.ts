@@ -29,9 +29,9 @@ export const startFireworksSound = () => {
     sounds.forEach((sound, i) => {
       const buffer = buffers?.[i];
       if (!buffer) return;
-      // 第 r 遍在时间轴上从 r × 时长 开始，首尾相接
+      // 第 r 遍在时间轴上从 delay + r × 时长 开始，首尾相接
       for (let r = 0; r < sound.repeat; r++) {
-        const segStart = r * buffer.duration;
+        const segStart = sound.delayMs / 1000 + r * buffer.duration;
         if (segStart + buffer.duration <= elapsed) continue;  // 这一遍已经过去
         const source = ctx.createBufferSource();
         source.buffer = buffer;
