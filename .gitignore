@@ -30,5 +30,9 @@ public/notes/*
 public/voices/*
 public/letter.json
 
+# 开发模式（npm run dev）下保存的用户设置（音量），见 vite.config.ts 的 user-settings 插件
+user-settings.yaml
+user-settings.yaml.tmp
+
 # youzi-imgmin 压缩备份与报告
 .imgmin/

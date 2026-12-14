@@ -3,7 +3,7 @@
 //   圣诞音乐：循环播放，开始时淡入
 //   羊皮纸：卷轴展开 / 收起时播放，动画结束时淡出
 // 暴风雪和圣诞音乐只启动一次，之后一直播放。
-// 音量 = 总音量 × 设置弹窗中的比例（lib/audio.ts），这里的增益只负责淡入淡出
+// 音量 = 总音量 × 设置弹窗中该类声音的比例（lib/audio.ts），这里的增益只负责淡入淡出
 import { CONFIG } from '../config';
 import { getAudioContext, getAudioOutput, loadAudioBuffer } from './audio';
 
@@ -82,7 +82,9 @@ export const playParchment = (durationMs: number) => {
   const ctx = getAudioContext();
   // 声音还没解锁时不排队：否则会在之后用户点击的那一刻才响，和卷轴动画对不上
   if (ctx.state !== 'running') return;
-  const { url, gain: level, fadeMs } = CONFIG.sounds.parchment;
+  const { url, fadeMs } = CONFIG.sounds.parchment;
+  // 这里的增益只负责淡出，音量由"羊皮纸"分类的比例决定
+  const level = 1;
   const fade = fadeMs / 1000;
   const requested = ctx.currentTime;
   const end = requested + durationMs / 1000;
@@ -93,7 +95,7 @@ export const playParchment = (durationMs: number) => {
     if (parchmentPlaying) fadeOut(parchmentPlaying, fade);
     const gain = ctx.createGain();
     gain.gain.value = level;
-    gain.connect(getAudioOutput('effects'));
+    gain.connect(getAudioOutput('parchment'));
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(gain);

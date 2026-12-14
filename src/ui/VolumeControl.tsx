@@ -1,9 +1,11 @@
 // 右下角的音量控制：喇叭按钮点击静音 / 取消静音；鼠标悬停时在按钮上方弹出垂直音量轴，轴的顶部显示音量。
-// 音量作用在 lib/audio.ts 的总音量节点上，样式在 hud.css
+// 音量作用在 lib/audio.ts 的总音量节点上，调节后保存到设置文件（lib/userSettings.ts），样式在 hud.css。
+// 静音和总音量分开保存：静音不改总音量，取消静音后回到原来的总音量
 import { useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { CONFIG } from '../config';
-import { getVolumeState, setMasterVolume } from '../lib/audio';
+import { useVolumeSettings } from '../hooks/useVolumeSettings';
+import { updateVolumeSettings } from '../lib/userSettings';
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -23,26 +25,20 @@ const SpeakerIcon = ({ level }: { level: number }) => (
 );
 
 export const VolumeControl = () => {
-  const [state, setState] = useState(getVolumeState);
+  const { master, muted } = useVolumeSettings();
   const [dragging, setDragging] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
-  // 实际输出的音量：静音时为 0
-  const effective = state.muted ? 0 : state.volume;
+  // 显示的音量：静音时为 0
+  const effective = muted ? 0 : master;
   const percent = Math.round(effective * 100);
 
-  const apply = (volume: number, muted: boolean) => {
-    const v = clamp01(volume);
-    setMasterVolume(v, muted);
-    setState({ volume: v, muted });
-  };
-
   // 拖动或用键盘调节时自动取消静音
-  const setLevel = (v: number) => apply(v, false);
+  const setLevel = (v: number) => updateVolumeSettings({ master: clamp01(v), muted: false });
 
-  // 点击喇叭：有声音时静音（记住原来的音量）；没有声音时恢复原来的音量，原来就是 0 时恢复到 CONFIG.volume.restore
+  // 点击喇叭：有声音时静音（总音量不变）；没有声音时取消静音，总音量原来就是 0 时恢复到 CONFIG.volume.restore
   const toggleMute = () => {
-    if (effective > 0) apply(state.volume, true);
-    else apply(state.volume > 0 ? state.volume : CONFIG.volume.restore, false);
+    if (effective > 0) updateVolumeSettings({ muted: true });
+    else updateVolumeSettings({ muted: false, master: master > 0 ? master : CONFIG.volume.restore });
   };
 
   // 指针位置对应的音量：轴的底部为 0，顶部为 1
@@ -99,7 +95,7 @@ export const VolumeControl = () => {
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            aria-valuetext={state.muted ? '静音' : `${percent}%`}
+            aria-valuetext={muted ? '静音' : `${percent}%`}
             style={{ '--v': effective } as CSSProperties}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

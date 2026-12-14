@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { readdir, rm, rmdir, mkdir, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rename, rm, rmdir, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 // --- 便签 / 语音清单 ---
@@ -66,6 +66,79 @@ function mediaManifest(rules: typeof MEDIA_MANIFESTS): Plugin {
   }
 }
 
+// --- 开发模式的用户设置文件 ---
+// 浏览器中运行 npm run dev 时，页面无法直接写文件：由开发服务器代为读写项目根目录的 user-settings.yaml
+// （已加入 .gitignore）。桌面端由 Tauri 写到系统的应用配置目录，构建后的网页写到 localStorage，见 src/lib/userSettings.ts
+const USER_SETTINGS_ENDPOINT = '/__user-settings'
+const USER_SETTINGS_FILE = 'user-settings.yaml'
+const USER_SETTINGS_MAX_BYTES = 64 * 1024
+
+function userSettingsDevStore(): Plugin {
+  let file = ''
+  return {
+    name: 'user-settings',
+    apply: 'serve',
+    configResolved(config) {
+      file = path.resolve(config.root, USER_SETTINGS_FILE)
+    },
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if ((req.url ?? '').split('?')[0] !== USER_SETTINGS_ENDPOINT) return next()
+        // 只接受来自本页面的请求：带了 Origin 头时，其主机必须与开发服务器一致
+        const origin = req.headers.origin
+        let sameOrigin = true
+        if (origin) {
+          try {
+            sameOrigin = new URL(origin).host === req.headers.host
+          } catch {
+            sameOrigin = false // 例如沙箱 iframe 发出的 Origin: null
+          }
+        }
+        if (!sameOrigin) {
+          res.statusCode = 403
+          return res.end()
+        }
+        res.setHeader('Cache-Control', 'no-store')
+        if (req.method === 'GET') {
+          try {
+            const text = await readFile(file, 'utf-8')
+            res.setHeader('Content-Type', 'text/yaml; charset=utf-8')
+            res.end(text)
+          } catch {
+            res.statusCode = 404 // 还没有保存过设置
+            res.end()
+          }
+          return
+        }
+        if (req.method === 'PUT') {
+          const chunks: Buffer[] = []
+          let size = 0
+          for await (const chunk of req) {
+            size += (chunk as Buffer).length
+            if (size > USER_SETTINGS_MAX_BYTES) {
+              res.statusCode = 413
+              return res.end()
+            }
+            chunks.push(chunk as Buffer)
+          }
+          // 先写临时文件再替换，写到一半中断也不会留下损坏的设置文件
+          const tmp = `${file}.tmp`
+          try {
+            await writeFile(tmp, Buffer.concat(chunks).toString('utf-8'), 'utf-8')
+            await rename(tmp, file)
+            res.statusCode = 204
+          } catch (err) {
+            console.warn('[user-settings] 保存失败', err)
+            res.statusCode = 500
+          }
+          return res.end()
+        }
+        return next()
+      })
+    },
+  }
+}
+
 // public/ 下的内容会原样复制进 dist/，并被 Tauri 打进安装包。
 // 这里列出"代码没有用到"的目录：构建后只保留 keep 中的文件，其余删除，以减小安装包体积。
 // 注意：如果在代码里换用了别的 HDR / 模型，需要把对应文件名加进 keep。
@@ -103,7 +176,7 @@ function prunePublicAssets(rules: typeof PRUNE_PUBLIC_DIRS): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), prunePublicAssets(PRUNE_PUBLIC_DIRS), mediaManifest(MEDIA_MANIFESTS)],
+  plugins: [react(), prunePublicAssets(PRUNE_PUBLIC_DIRS), mediaManifest(MEDIA_MANIFESTS), userSettingsDevStore()],
   // Tauri 开发模式需要固定端口（与 src-tauri/tauri.conf.json 中的 devUrl 一致）
   clearScreen: false,
   server: {

@@ -5,15 +5,16 @@
 // 因此加载慢一点或浏览器拦截了自动播放、用户点击页面后才解锁时，声音仍与烟花画面同步
 import { CONFIG } from '../config';
 import { getAudioContext, getAudioOutput, loadAudioBuffer } from './audio';
+import { loadUserSettings } from './userSettings';
 
 // 返回停止函数：fadeMs 为淡出时长，默认立即停止。可以重复调用，只有第一次生效
 export const startFireworksSound = () => {
   const { sounds, durationMs } = CONFIG.fireworks;
   const startedAt = performance.now();
   const ctx = getAudioContext();
-  // 这段烟花自己的增益节点，用于整体淡出；之后接到总音量节点，受音量控制影响
+  // 这段烟花自己的增益节点，用于整体淡出；之后接到"烟花"分类，受总音量和烟花比例影响
   const output = ctx.createGain();
-  output.connect(getAudioOutput());
+  output.connect(getAudioOutput('fireworks'));
   const sources: AudioBufferSourceNode[] = [];
   let buffers: (AudioBuffer | null)[] | null = null;
   let scheduled = false;
@@ -46,8 +47,12 @@ export const startFireworksSound = () => {
   ctx.addEventListener('statechange', schedule);
   ctx.resume().catch(() => { /* 用户尚未与页面交互，等解锁后再播放 */ });
 
-  // 某个音频缺失或解码失败时跳过它，不影响另一个
-  Promise.all(sounds.map(s => loadAudioBuffer(s.url).catch(() => null))).then(list => {
+  // 某个音频缺失或解码失败时跳过它，不影响另一个。
+  // 同时等用户设置读完（最多约 1 秒），避免保存的是静音时开头先响一下
+  Promise.all([
+    Promise.all(sounds.map(s => loadAudioBuffer(s.url).catch(() => null))),
+    loadUserSettings()
+  ]).then(([list]) => {
     buffers = list;
     schedule();
   });

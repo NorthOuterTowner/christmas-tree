@@ -145,14 +145,19 @@ export const CONFIG = {
     pointExitMs: 400         // 持续丢失这么久才算"放下"，防止识别闪断导致便签来回飞
   },
   volume: {
-    // 右下角喇叭按钮的总音量（0~1）。所有声音都经过同一个总音量节点
-    initial: 0.8,            // 启动时的音量
+    // 音量的默认值（0~1）。用户在应用中调节后保存到设置文件（见 lib/userSettings.ts），
+    // 启动时先读设置文件，文件不存在或缺少某一项时才用这里的值。
+    // 实际音量 = 原始音量 × 总音量（静音时为 0）× 该类声音的比例
+    master: 0.8,             // 总音量（右下角的喇叭）
+    muted: false,            // 是否静音。与总音量分开保存，取消静音后回到原来的总音量
     step: 0.05,              // 键盘方向键每次调节的幅度
-    restore: 0.5,            // 音量被拖到 0 后再点喇叭取消静音时恢复到的音量
-    // 声音设置弹窗中各类声音的默认比例（0~1）。实际音量 = 总音量 × 比例
+    restore: 0.5,            // 总音量被拖到 0 后再点喇叭取消静音时恢复到的音量
+    // 各类声音的比例，在声音设置弹窗中调节
     channels: {
+      fireworks: 1,          // 开场烟花
       blizzard: 0.75,        // 暴风雪
       music: 0.75,           // 圣诞背景音乐
+      parchment: 0.75,       // 卷轴的羊皮纸声
       voice: 1               // 语音条
     }
   },
@@ -170,9 +175,8 @@ export const CONFIG = {
       fadeInMs: 2000         // 开始时淡入的时长，与烟花淡出衔接
     },
     parchment: {
-      // 羊皮纸：卷轴展开、收起时播放，动画结束时淡出
+      // 羊皮纸：卷轴展开、收起时播放，动画结束时淡出。比例见 volume.channels.parchment
       url: '/sound-effect/the-crunch-of-old-parchment.mp3',
-      gain: 0.75,            // 原始音量的 75%（不在设置弹窗中调节）
       fadeMs: 250            // 动画结束后淡出的时长
     }
   },
@@ -198,7 +202,7 @@ export const CONFIG = {
     y: [10, 50] as [number, number],           // 炸开位置的纵坐标范围（占窗口高度的百分比）
     hues: [0, 18, 42, 52, 120, 175, 200, 275, 320], // 烟花颜色的色相（HSL），每朵随机挑一到两种
     // 烟花音效（public/sound-effect/）：delayMs 为烟花开始后多久开始播放，repeat 为首尾相接连续播放的遍数。
-    // 放完 durationMs 后随画面一起在 fadeMs 内淡出；音量受右下角的音量控制影响
+    // 放完 durationMs 后随画面一起在 fadeMs 内淡出；音量比例见 CONFIG.volume.channels.fireworks
     sounds: [
       { url: '/sound-effect/multi-fireworks.mp3', delayMs: 1000, repeat: 2 },  // 约 3 秒，第 1 秒开始，连续播放两遍
       { url: '/sound-effect/single-firework.mp3', delayMs: 0, repeat: 1 }      // 约 6 秒，一开始就播放，播放一遍

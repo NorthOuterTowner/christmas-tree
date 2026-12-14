@@ -1,16 +1,21 @@
-// 右下角的声音设置：齿轮按钮打开模态弹窗，分别调节暴风雪、圣诞音乐和语音的音量比例。
-// 实际音量 = 总音量（喇叭按钮）× 这里的比例，100% 为原样。比例作用在 lib/audio.ts 的分类增益上。
+// 右下角的声音设置：齿轮按钮打开模态弹窗，分别调节烟花、暴风雪、圣诞音乐、羊皮纸和语音的音量比例。
+// 实际音量 = 总音量（喇叭按钮）× 这里的比例，100% 为原样。比例作用在 lib/audio.ts 的分类增益上，
+// 调节后保存到设置文件（lib/userSettings.ts）。
 // 弹窗用 portal 挂在 body 上，盖住卷轴和场景；样式在 soundSettings.css
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { getChannelLevels, setChannelLevel } from '../lib/audio';
-import type { AdjustableChannel } from '../lib/audio';
+import { useVolumeSettings } from '../hooks/useVolumeSettings';
+import type { AudioChannel } from '../lib/audio';
+import { updateVolumeSettings } from '../lib/userSettings';
 import './soundSettings.css';
 
-const CHANNELS: { channel: AdjustableChannel; label: string }[] = [
+// 新增可调的声音分类时，同时在 CONFIG.volume.channels 中加上默认值
+const CHANNELS: { channel: AudioChannel; label: string }[] = [
+  { channel: 'fireworks', label: '烟花音量' },
   { channel: 'blizzard', label: '暴风雪音量' },
   { channel: 'music', label: '圣诞音乐音量' },
+  { channel: 'parchment', label: '羊皮纸音量' },
   { channel: 'voice', label: '语音音量' }
 ];
 
@@ -28,7 +33,7 @@ const GearIcon = () => (
 
 export const SoundSettings = () => {
   const [open, setOpen] = useState(false);
-  const [levels, setLevels] = useState(getChannelLevels);
+  const levels = useVolumeSettings().channels;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -53,10 +58,10 @@ export const SoundSettings = () => {
     };
   }, [open]);
 
-  const change = (channel: AdjustableChannel, percent: number) => {
-    const level = percent / 100;
-    setChannelLevel(channel, level);
-    setLevels(prev => ({ ...prev, [channel]: level }));
+  const change = (channel: AudioChannel, percent: number) => {
+    const channels: Partial<Record<AudioChannel, number>> = {};
+    channels[channel] = percent / 100;
+    updateVolumeSettings({ channels });
   };
 
   // 弹窗内的按键不传到 window：滑块上的方向键不会让卷轴翻页。Tab 在弹窗内循环
@@ -83,10 +88,7 @@ export const SoundSettings = () => {
         ref={buttonRef}
         type="button"
         className="hud-scroll-btn hud-volume__btn"
-        onClick={() => {
-          setLevels(getChannelLevels());
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
         aria-label="声音设置"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -110,7 +112,7 @@ export const SoundSettings = () => {
               ×
             </button>
             <h2 id={titleId} className="sound-settings__title">声音设置</h2>
-            <p className="sound-settings__hint">实际音量为右下角的总音量乘以这里的比例</p>
+            <p className="sound-settings__hint">实际音量为右下角的总音量乘以这里的比例，调节后自动保存</p>
 
             {CHANNELS.map(({ channel, label }) => {
               const percent = Math.round(levels[channel] * 100);
