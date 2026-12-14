@@ -1,6 +1,6 @@
 // 手势识别：加载 MediaPipe 模型、打开摄像头、逐帧识别，并在调试模式下显示摄像头画面和手部关键点
 // 手势规则（捏、食指朝上、拨动等）见 handTracking.ts
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { GestureRecognizer, FilesetResolver, DrawingUtils } from '@mediapipe/tasks-vision';
 import type { GestureRecognizerResult } from '@mediapipe/tasks-vision';
@@ -20,17 +20,37 @@ type Props = {
 export const GestureController = ({ onGesture, handMotion, onHandActive, onStatus, debugMode }: Props) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // 切换调试画面、回调变化时不重新初始化：模型和摄像头只在挂载时加载一次，识别循环通过 ref 读取最新值。
+  // （以前 debugMode 在 effect 依赖里，每次打开调试画面都会重新加载模型、再开一路摄像头，
+  //  旧的识别循环也没有停掉，多个循环同时运行，画面因此变卡）
+  const latest = useRef({ onGesture, onStatus, debugMode });
+  useLayoutEffect(() => {
+    latest.current = { onGesture, onStatus, debugMode };
+  });
 
   useEffect(() => {
-    let gestureRecognizer: GestureRecognizer;
-    let requestRef: number;
+    let cancelled = false;
+    let gestureRecognizer: GestureRecognizer | null = null;
+    let stream: MediaStream | null = null;
+    let requestRef = 0;
+    let lastVideoTime = -1;
+    let lastStatus = '';
+    let drawing: DrawingUtils | null = null;
+    let debugWasOn = false;
     const tracker = createHandTracker(handMotion.current, onHandActive);
 
+    // 状态文字只在变化时更新，避免每个识别帧都触发 App 重新渲染
+    const setStatus = (s: string) => {
+      if (s === lastStatus) return;
+      lastStatus = s;
+      latest.current.onStatus(s);
+    };
+
     const setup = async () => {
-      onStatus("DOWNLOADING AI...");
+      setStatus("DOWNLOADING AI...");
       try {
         const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_DIR);
-        gestureRecognizer = await GestureRecognizer.createFromOptions(vision, {
+        const recognizer = await GestureRecognizer.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: GESTURE_MODEL_PATH,
             delegate: "GPU"
@@ -38,53 +58,76 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
           runningMode: "VIDEO",
           numHands: 1
         });
-        onStatus("REQUESTING CAMERA...");
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            videoRef.current.play();
-            onStatus("AI READY: SHOW HAND");
-            predictWebcam();
-          }
-        } else {
-          onStatus("ERROR: CAMERA PERMISSION DENIED");
+        if (cancelled) { recognizer.close(); return; }
+        gestureRecognizer = recognizer;
+        setStatus("REQUESTING CAMERA...");
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setStatus("ERROR: CAMERA PERMISSION DENIED");
+          return;
+        }
+        const s = await navigator.mediaDevices.getUserMedia({ video: true });
+        if (cancelled) { s.getTracks().forEach(t => t.stop()); return; }
+        stream = s;
+        if (videoRef.current) {
+          videoRef.current.srcObject = s;
+          videoRef.current.play().catch(() => { /* autoplay 属性会在可以播放时自动开始 */ });
+          setStatus("AI READY: SHOW HAND");
+          requestRef = requestAnimationFrame(predictWebcam);
         }
       } catch (err) {
-        onStatus(`ERROR: ${(err instanceof Error && err.message) || 'MODEL FAILED'}`);
+        if (!cancelled) setStatus(`ERROR: ${(err instanceof Error && err.message) || 'MODEL FAILED'}`);
       }
     };
 
-    // 调试模式：在摄像头画面上绘制手部骨架
+    // 调试模式：在摄像头画面上绘制手部骨架。
+    // 画布尺寸只在变化时设置（每次设置 width / height 都会重新分配画布并清空），DrawingUtils 复用同一个
     const drawDebug = (results: GestureRecognizerResult) => {
       const video = videoRef.current; const canvas = canvasRef.current;
-      const ctx = canvas?.getContext("2d");
-      if (!video || !canvas || !ctx) return;
+      if (!video || !canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      if (!latest.current.debugMode) {
+        // 关闭调试画面后只清一次
+        if (debugWasOn) { ctx.clearRect(0, 0, canvas.width, canvas.height); debugWasOn = false; }
+        return;
+      }
+      debugWasOn = true;
+      if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        drawing = null;
+      }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (!debugMode) return;
-      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-      if (results.landmarks) for (const landmarks of results.landmarks) {
-        const drawingUtils = new DrawingUtils(ctx);
-        drawingUtils.drawConnectors(landmarks, GestureRecognizer.HAND_CONNECTIONS, { color: "#FFD700", lineWidth: 2 });
-        drawingUtils.drawLandmarks(landmarks, { color: "#FF0000", lineWidth: 1 });
+      drawing ??= new DrawingUtils(ctx);
+      for (const landmarks of results.landmarks ?? []) {
+        drawing.drawConnectors(landmarks, GestureRecognizer.HAND_CONNECTIONS, { color: "#FFD700", lineWidth: 2 });
+        drawing.drawLandmarks(landmarks, { color: "#FF0000", lineWidth: 1 });
       }
     };
 
     const predictWebcam = () => {
-      if (gestureRecognizer && videoRef.current && canvasRef.current) {
-        if (videoRef.current.videoWidth > 0) {
-          const results = gestureRecognizer.recognizeForVideo(videoRef.current, Date.now());
-          drawDebug(results);
-          const { gesture, status } = tracker.processFrame(results);
-          if (gesture) onGesture(gesture);
-          if (debugMode && status) onStatus(status);
-        }
-        requestRef = requestAnimationFrame(predictWebcam);
+      if (cancelled) return;
+      const video = videoRef.current;
+      // 只在摄像头送来新的一帧时识别：屏幕刷新率（60~144Hz）通常高于摄像头帧率（30fps），
+      // 以前每次刷新都识别一次，同一帧画面被重复识别，白白占用 GPU
+      if (gestureRecognizer && video && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        const results = gestureRecognizer.recognizeForVideo(video, performance.now());
+        drawDebug(results);
+        const { gesture, status } = tracker.processFrame(results);
+        if (gesture) latest.current.onGesture(gesture);
+        if (latest.current.debugMode && status) setStatus(status);
       }
+      requestRef = requestAnimationFrame(predictWebcam);
     };
+
     setup();
-    return () => cancelAnimationFrame(requestRef);
-  }, [onGesture, handMotion, onHandActive, onStatus, debugMode]);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(requestRef);
+      stream?.getTracks().forEach(t => t.stop());
+      gestureRecognizer?.close();
+    };
+  }, [handMotion, onHandActive]);
 
   // 调试画面在左上角，外面套一层圣诞外框（样式在 cameraFrame.css）。
   // 不显示时 video 仍需留在页面中（1px、透明），摄像头画面才会持续更新、供识别使用

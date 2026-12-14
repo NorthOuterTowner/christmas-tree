@@ -89,7 +89,7 @@ scripts/package.ps1            一键打包脚本
 | 需求 | 需要阅读和修改的文件 |
 | --- | --- |
 | 调整颜色、粒子数量、树的尺寸 | `src/config.ts` 的 `CONFIG.colors`、`CONFIG.counts`、`CONFIG.tree` |
-| 调整拨动灵敏度、惯性、捏和食指朝上的阈值 | `src/config.ts` 的 `CONFIG.gesture` |
+| 调整拨动灵敏度、惯性、捏和食指朝上的阈值 | `src/config.ts` 的 `CONFIG.gesture`。拨动按 `motionWindowMs` 时间窗口内的掌心位移计算手速（`handTracking.ts` 的 `trackHandMotion`），手要连续出现满一个窗口才生效，位移小于 `minTravel` 不算，单帧跳变超过 `maxJump` 时重新计时 |
 | 新增或修改手势 | `src/gesture/handTracking.ts` 的 `processFrame`；需要新的共享状态时，同时修改 `src/types.ts` 的 `HandMotion` 和 `handTracking.ts` 的 `createHandMotion` |
 | 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
 | 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
