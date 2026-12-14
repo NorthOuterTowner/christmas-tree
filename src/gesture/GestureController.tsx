@@ -7,6 +7,7 @@ import type { GestureRecognizerResult } from '@mediapipe/tasks-vision';
 import { GESTURE_MODEL_PATH, MEDIAPIPE_WASM_DIR } from '../config';
 import type { HandMotion, SceneState } from '../types';
 import { createHandTracker } from './handTracking';
+import './cameraFrame.css';
 
 type Props = {
   onGesture: (state: SceneState) => void;
@@ -85,10 +86,38 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
     return () => cancelAnimationFrame(requestRef);
   }, [onGesture, handMotion, onHandActive, onStatus, debugMode]);
 
+  // 调试画面在左上角，外面套一层圣诞外框（样式在 cameraFrame.css）。
+  // 不显示时 video 仍需留在页面中（1px、透明），摄像头画面才会持续更新、供识别使用
   return (
-    <>
-      <video ref={videoRef} style={{ opacity: debugMode ? 0.6 : 0, position: 'fixed', top: 0, right: 0, width: debugMode ? '320px' : '1px', zIndex: debugMode ? 100 : -1, pointerEvents: 'none', transform: 'scaleX(-1)' }} playsInline muted autoPlay />
-      <canvas ref={canvasRef} style={{ position: 'fixed', top: 0, right: 0, width: debugMode ? '320px' : '1px', height: debugMode ? 'auto' : '1px', zIndex: debugMode ? 101 : -1, pointerEvents: 'none', transform: 'scaleX(-1)' }} />
-    </>
+    <div className={debugMode ? 'camera-frame is-visible' : 'camera-frame'} aria-hidden="true">
+      <div className="camera-frame__lights">
+        {Array.from({ length: CAMERA_FRAME_BULBS }, (_, i) => <span key={i} className="camera-frame__bulb" />)}
+      </div>
+      <div className="camera-frame__screen">
+        <video ref={videoRef} className="camera-frame__video" playsInline muted autoPlay />
+        <canvas ref={canvasRef} className="camera-frame__canvas" />
+      </div>
+      <Holly className="camera-frame__holly camera-frame__holly--tl" />
+      <Holly className="camera-frame__holly camera-frame__holly--br" />
+    </div>
   );
 };
+
+// 外框顶部的彩灯数量
+const CAMERA_FRAME_BULBS = 9;
+
+// 外框角上的冬青：三片叶子和三颗红果（SVG 绘制）
+const Holly = ({ className }: { className: string }) => (
+  <svg className={className} viewBox="0 0 60 44" focusable="false">
+    <path d="M30 24 C22 10 8 8 3 14 C9 14 9 19 14 19 C10 22 13 27 8 29 C16 33 25 30 30 24 Z" fill="#2f6b2a" stroke="#173d16" strokeWidth="1" />
+    <path d="M30 24 C38 10 52 8 57 14 C51 14 51 19 46 19 C50 22 47 27 52 29 C44 33 35 30 30 24 Z" fill="#3a7d32" stroke="#173d16" strokeWidth="1" />
+    <path d="M30 24 C26 30 26 38 30 43 C34 38 34 30 30 24 Z" fill="#2a5f25" stroke="#173d16" strokeWidth="1" />
+    <path d="M30 24 C21 20 12 17 6 15 M30 24 C39 20 48 17 54 15" stroke="#7fb36a" strokeWidth="0.8" fill="none" opacity="0.7" />
+    <circle cx="26" cy="24" r="4.2" fill="#c41e2a" stroke="#6e0a12" strokeWidth="0.8" />
+    <circle cx="34" cy="24" r="4.2" fill="#d42a35" stroke="#6e0a12" strokeWidth="0.8" />
+    <circle cx="30" cy="19" r="4.2" fill="#b8161f" stroke="#6e0a12" strokeWidth="0.8" />
+    <circle cx="24.8" cy="22.8" r="1.2" fill="#fff" opacity="0.75" />
+    <circle cx="32.8" cy="22.8" r="1.2" fill="#fff" opacity="0.75" />
+    <circle cx="28.8" cy="17.8" r="1.2" fill="#fff" opacity="0.75" />
+  </svg>
+);

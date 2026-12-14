@@ -1,0 +1,154 @@
+/* 手势识别的调试画面：左上角，外面套一层圣诞外框（糖果棒条纹边、金色内线、顶部彩灯、角上的冬青）。
+   不显示时只留 1px 的透明 video，摄像头画面仍会更新、供识别使用 */
+
+.camera-frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.camera-frame.is-visible {
+  top: 18px;
+  left: 18px;
+  z-index: 100;
+  width: 320px;
+  height: auto;
+  overflow: visible;
+  opacity: 1;
+  box-sizing: border-box;
+  padding: 9px;
+  border-radius: 10px;
+  /* 糖果棒条纹边 */
+  background: repeating-linear-gradient(45deg, #c41e2a 0 9px, #fdf6ec 9px 18px);
+  box-shadow:
+    0 0 0 2px #6e0a12,
+    0 8px 22px rgba(0, 0, 0, 0.6),
+    0 0 26px rgba(255, 200, 120, 0.25);
+  animation: camera-frame-in 250ms ease-out both;
+}
+
+/* 画面：金色内线，深色底衬托半透明的摄像头画面 */
+.camera-frame__screen {
+  position: relative;
+  overflow: hidden;
+  background: #0b1a10;
+}
+.camera-frame.is-visible .camera-frame__screen {
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 2px #d9a441,
+    0 0 0 3px #6e4a12,
+    inset 0 0 18px rgba(0, 0, 0, 0.6);
+}
+
+/* 摄像头原始画面没有镜像，这里镜像显示（handTracking.ts 的方向换算依赖这一点） */
+.camera-frame__video,
+.camera-frame__canvas {
+  display: block;
+  width: 100%;
+  transform: scaleX(-1);
+}
+.camera-frame__video {
+  opacity: 0.85;
+}
+.camera-frame__canvas {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+/* ---------- 顶部的一串彩灯 ---------- */
+.camera-frame__lights {
+  display: none;
+}
+.camera-frame.is-visible .camera-frame__lights {
+  position: absolute;
+  top: -7px;
+  left: 18px;
+  right: 18px;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+}
+/* 挂灯的电线 */
+.camera-frame.is-visible .camera-frame__lights::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: -6px;
+  right: -6px;
+  height: 2px;
+  border-radius: 1px;
+  background: #1e3d1a;
+}
+.camera-frame__bulb {
+  position: relative;
+  width: 8px;
+  height: 11px;
+  margin-top: 3px;
+  border-radius: 45% 45% 50% 50%;
+  background: var(--c);
+  box-shadow: 0 0 8px 2px var(--c);
+  animation: camera-frame-twinkle 1.6s ease-in-out infinite alternate;
+}
+/* 灯座 */
+.camera-frame__bulb::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 1.5px;
+  width: 5px;
+  height: 4px;
+  border-radius: 1px;
+  background: #3a3a2a;
+}
+.camera-frame__bulb:nth-child(4n + 1) { --c: #ff3b3b; }
+.camera-frame__bulb:nth-child(4n + 2) { --c: #ffd54f; animation-delay: -0.4s; }
+.camera-frame__bulb:nth-child(4n + 3) { --c: #4cd964; animation-delay: -0.8s; }
+.camera-frame__bulb:nth-child(4n + 4) { --c: #4aa8ff; animation-delay: -1.2s; }
+
+/* ---------- 角上的冬青 ---------- */
+.camera-frame__holly {
+  display: none;
+}
+.camera-frame.is-visible .camera-frame__holly {
+  position: absolute;
+  z-index: 3;
+  display: block;
+  width: 54px;
+  height: 40px;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5));
+}
+.camera-frame__holly--tl {
+  top: -14px;
+  left: -16px;
+  transform: rotate(-28deg);
+}
+.camera-frame__holly--br {
+  right: -16px;
+  bottom: -14px;
+  transform: rotate(152deg);
+}
+
+@keyframes camera-frame-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes camera-frame-twinkle {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-frame.is-visible,
+  .camera-frame__bulb {
+    animation: none;
+  }
+}

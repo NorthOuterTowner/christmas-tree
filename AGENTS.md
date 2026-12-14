@@ -92,7 +92,7 @@ scripts/package.ps1            一键打包脚本
 | 调整拨动灵敏度、惯性、捏和食指朝上的阈值 | `src/config.ts` 的 `CONFIG.gesture` |
 | 新增或修改手势 | `src/gesture/handTracking.ts` 的 `processFrame`；需要新的共享状态时，同时修改 `src/types.ts` 的 `HandMotion` 和 `handTracking.ts` 的 `createHandMotion` |
 | 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
-| 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx` |
+| 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
 | 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
 | 树叶的颜色、光点、闪烁、大小、亮度 | `src/config.ts` 的 `CONFIG.foliage`；着色器在 `src/scene/Foliage.tsx` |
 | 树的轮廓（层数、每层收窄程度） | `src/config.ts` 的 `CONFIG.tree`；轮廓函数为 `src/lib/treeShape.ts` 的 `treeRadiusAt`，树叶、照片、装饰、彩灯都按它分布 |
@@ -143,7 +143,7 @@ scripts/package.ps1            一键打包脚本
 | 捏（拇指尖与食指尖靠近） | `detectPinch` | 树散开时一张照片飞到面前 | `PhotoOrnaments.tsx` |
 | 食指朝上 `Pointing_Up` | `updatePoint`（带去抖） | 随机一条便签或语音飞到面前 | `MessageCard.tsx` |
 
-摄像头原始画面没有镜像，调试画面通过 CSS `scaleX(-1)` 镜像显示。因此用户的手向左移时，原始坐标 x 增大，`handTracking.ts` 中的方向换算依赖这一点。
+摄像头原始画面没有镜像，调试画面通过 CSS `scaleX(-1)` 镜像显示（在 `cameraFrame.css` 中）。因此用户的手向左移时，原始坐标 x 增大，`handTracking.ts` 中的方向换算依赖这一点。
 
 ## 资源加载 {#assets}
 
