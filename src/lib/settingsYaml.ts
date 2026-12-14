@@ -2,10 +2,13 @@
 // 这里只实现这部分 YAML 语法，不引入完整的 YAML 库：
 //   - 支持 # 注释、空行、两层缩进的映射
 //   - 不支持的写法（列表、行内 {}、多行字符串等）所在的行会被跳过，对应的设置使用默认值
-import { AUDIO_CHANNELS } from './audio';
+import { AUDIO_CHANNELS, gainToSlider } from './audio';
 import type { AudioChannel, VolumeSettings } from './audio';
 
 type Scalar = number | boolean | string;
+
+// 设置文件中音量值的含义：perceptual 为按听感变化的滑块位置
+const VOLUME_SCALE = 'perceptual';
 type YamlDoc = Record<string, Record<string, Scalar>>;
 
 const parseScalar = (raw: string): Scalar => {
@@ -43,7 +46,12 @@ export const parseYaml = (text: string): YamlDoc => {
 // 从设置文件中取出音量设置；缺少或格式不对的项不出现在结果中，由调用方用默认值补齐
 export const readVolumeSettings = (doc: YamlDoc): Partial<Omit<VolumeSettings, 'channels'>> & { channels: Partial<Record<AudioChannel, number>> } => {
   const v = doc.volume ?? {};
-  const num = (x: Scalar | undefined) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : undefined);
+  // 旧版设置文件没有 scale 项，里面存的是线性增益（直接乘到声音上的系数）。
+  // 换算成按听感变化的滑块位置，保证升级后听到的音量不变
+  const legacy = v.scale !== VOLUME_SCALE;
+  const toSlider = (x: number) => (legacy ? gainToSlider(x) : x);
+  const num = (x: Scalar | undefined) =>
+    typeof x === 'number' && Number.isFinite(x) ? toSlider(Math.min(1, Math.max(0, x))) : undefined;
   const channels: Partial<Record<AudioChannel, number>> = {};
   for (const c of AUDIO_CHANNELS) {
     const n = num(v[c]);
@@ -69,6 +77,7 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
 export const serializeVolumeSettings = (s: VolumeSettings) => {
   const rows: [string, string, string][] = [
+    ['scale', VOLUME_SCALE, '音量按听感变化；没有这一项时按旧版的线性增益读取并换算'],
     ['master', fmt(s.master), '总音量（右下角的喇叭）'],
     ['muted', String(s.muted), '是否静音，与总音量分开保存，取消静音后回到原来的总音量'],
     ...AUDIO_CHANNELS.map((c): [string, string, string] => [c, fmt(s.channels[c]), CHANNEL_NOTES[c]])
@@ -77,7 +86,7 @@ export const serializeVolumeSettings = (s: VolumeSettings) => {
   return [
     '# 圣诞树的用户设置，由应用在调节音量后自动写入。',
     '# 可以手动修改；缺少的项或格式不对的项使用 src/config.ts 中 CONFIG.volume 的默认值。',
-    '# 音量取值 0~1，实际音量 = 原始音量 × master × 该类声音的比例（muted 为 true 时为 0）',
+    '# 音量取值 0~1，表示听起来的响度：听到的响度 ≈ master × 该类声音的比例（muted 为 true 时为 0）',
     'volume:',
     ...rows.map(([k, v, note]) => `  ${`${k}: ${v}`.padEnd(width)}  # ${note}`),
     ''
