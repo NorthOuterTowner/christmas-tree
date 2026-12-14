@@ -154,10 +154,10 @@ export const CONFIG = {
     restore: 0.5,            // 总音量被拖到 0 后再点喇叭取消静音时恢复到的音量
     // 各类声音的比例，在声音设置弹窗中调节
     channels: {
-      fireworks: 1,          // 开场烟花
-      blizzard: 0.75,        // 暴风雪
-      music: 0.75,           // 圣诞背景音乐
-      parchment: 0.75,       // 卷轴的羊皮纸声
+      fireworks: 0.1,          // 开场烟花
+      blizzard: 0.7,        // 暴风雪
+      music: 0.01,           // 圣诞背景音乐
+      parchment: 1,       // 卷轴的羊皮纸声
       voice: 1               // 语音条
     }
   },
