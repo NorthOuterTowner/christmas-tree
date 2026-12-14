@@ -160,7 +160,7 @@ export const CONFIG = {
     // 各类声音的比例，在声音设置弹窗中调节
     channels: {
       fireworks: 0.1,          // 开场烟花
-      blizzard: 0.6,        // 暴风雪
+      blizzard: 0.5,        // 暴风雪
       music: 0.1,           // 圣诞背景音乐
       parchment: 1,       // 卷轴的羊皮纸声
       voice: 1               // 语音条
