@@ -144,6 +144,29 @@ volume:
   tree: { height: 22, radius: 9 }, // 修改树的大小
   // ...
 };
+### 📦 打包桌面端
+打包脚本都在 `package-scripts/` 中，按情况双击对应的 .bat 即可，安装包输出到 `release/`。打包需要 Node.js 和 Rust，第一次编译 Rust 需要几分钟。
+
+| 情况 | 双击 | 做了什么 |
+| --- | --- | --- |
+| 第一次打包、`package.json` 有改动、拉取了新代码 | `package.bat` | 安装依赖 → 打包 |
+| 只改了代码、信、配置或音频（最快） | `package-fast.bat` | 跳过安装依赖 → 打包 |
+| 新增或替换了照片 | `package-new-photos.bat` | 跳过安装依赖 → 压缩照片 → 打包 |
+| 依赖有改动，同时新增了照片 | `package-full-new-photos.bat` | 安装依赖 → 压缩照片 → 打包 |
+| 只想压缩照片，先在 `npm run dev` 里看看效果 | `compress-photos.bat` | 只压缩照片，不打包 |
+
+压缩照片执行的是 `npx youzi-imgmin public/photos -q 80`，原图直接被替换，备份和报告在 `.imgmin/` 中。已经压缩过的照片再压缩会继续降低画质，所以只在新增照片后使用。
+
+这些 .bat 对应 `package-scripts/package.ps1` 的参数，也可以在命令行中直接组合使用：
+
+| 参数 | 作用 |
+| --- | --- |
+| `-SkipInstall` | 跳过 `npm install` |
+| `-CompressPhotos` | 打包前压缩照片 |
+| `-Quality 70` | 压缩质量（1~100），默认 80 |
+| `-CompressOnly` | 只压缩照片，不打包 |
+
+例如 `powershell -ExecutionPolicy Bypass -File package-scripts/package.ps1 -SkipInstall -CompressPhotos -Quality 70`。.bat 也会把多余的参数传给脚本，例如 `package-new-photos.bat -Quality 70`。
 ### 📄 License
 MIT License. Feel free to use and modify for your own holiday celebrations!
 ### Merry Christmas! 🎄✨

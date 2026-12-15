@@ -22,7 +22,7 @@
 | `npm run build:web` | 只构建，不做类型检查；Tauri 打包时使用 |
 | `npm run lint` | ESLint 检查 |
 | `npm run tauri:dev` | 生成图标后在桌面窗口中运行 |
-| `npm run package` | 一键打包，等同于双击 `package.bat`，安装包输出到 `release/` |
+| `npm run package` | 一键打包，等同于双击 `package-scripts/package.bat`，安装包输出到 `release/` |
 
 项目没有测试框架。
 
@@ -79,7 +79,7 @@ src/
 vite.config.ts                 media-manifest、prune-public-assets 两个构建插件，以及开发模式读写用户设置的 user-settings 插件
 public/                        运行时资源，原样复制进 dist/
 src-tauri/                     Tauri 桌面端（main.rs、Cargo.toml、tauri.conf.json）
-scripts/package.ps1            一键打包脚本
+package-scripts/               打包脚本：package.ps1 及对应不同参数组合的 .bat
 ```
 
 `src/App.css` 和 `src/assets/react.svg` 当前没有被引用。
@@ -120,7 +120,7 @@ scripts/package.ps1            一键打包脚本
 | 开场烟花音效（文件、开始时间、重复遍数） | `CONFIG.fireworks.sounds`，音频在 `public/sound-effect/`；按时间轴播放的逻辑在 `src/lib/fireworkSound.ts`。桌面端能在启动时自动出声，依赖 `src-tauri/tauri.conf.json` 中 `additionalBrowserArgs` 的 `--autoplay-policy=no-user-gesture-required`，修改该项时要保留前面默认的 `--disable-features=...` |
 | 启动顺序（先卷轴和烟花、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
-| 打包流程 | `scripts/package.ps1` |
+| 打包流程 | `package-scripts/package.ps1`；参数有 `-SkipInstall`、`-CompressPhotos`、`-Quality`、`-CompressOnly`。同目录的每个 .bat 对应一种参数组合，新增参数组合时加一个 .bat，并同步 `README.md` 的打包一节 |
 
 ## 数据流 {#data-flow}
 
@@ -184,6 +184,6 @@ prune-public-assets 插件会在构建后删除 `dist/hdri/` 和 `dist/models/` 
 ## 工作方式 {#workflow}
 
 1. 未经用户要求，不编写测试文件。
-2. 不执行 `npm run package`、`package.bat` 或 `tauri build`，也不安装生成的安装包。Rust 首次编译需要几分钟，并且需要联网下载依赖。
+2. 不执行 `npm run package`、`package-scripts/` 中的脚本或 `tauri build`，也不安装生成的安装包。Rust 首次编译需要几分钟，并且需要联网下载依赖。
 3. `npm run build` 中的 `tsc -b` 需要 TypeScript 5.8 及以上版本才能识别 `erasableSyntaxOnly`。如果报错 `TS5023: Unknown compiler option 'erasableSyntaxOnly'`，说明本机安装的 TypeScript 版本低于 `package.json` 的要求，请先执行 `npm install`。
 4. 修改完成后，说明改动了哪些文件，以及哪些内容没有经过运行验证。
