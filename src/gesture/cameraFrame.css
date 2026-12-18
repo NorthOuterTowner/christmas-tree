@@ -21,6 +21,12 @@
   height: auto;
   overflow: visible;
   opacity: 1;
+  /* 可以按住拖动（见 GestureController.tsx），拖动位置写在 translate 上 */
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  will-change: translate;
   box-sizing: border-box;
   padding: 9px;
   border-radius: 10px;
@@ -31,6 +37,10 @@
     0 8px 22px rgba(0, 0, 0, 0.6),
     0 0 26px rgba(255, 200, 120, 0.25);
   animation: camera-frame-in 250ms ease-out both;
+}
+
+.camera-frame.is-visible.is-dragging {
+  cursor: grabbing;
 }
 
 /* 画面：金色内线，深色底衬托半透明的摄像头画面 */

@@ -1,7 +1,7 @@
 // 手势识别：加载 MediaPipe 模型、打开摄像头、逐帧识别，并在调试模式下显示摄像头画面和手部关键点
 // 手势规则（捏、食指朝上、拨动等）见 handTracking.ts
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { MutableRefObject } from 'react';
+import type { MutableRefObject, PointerEvent as ReactPointerEvent } from 'react';
 import { GestureRecognizer, FilesetResolver, DrawingUtils } from '@mediapipe/tasks-vision';
 import type { GestureRecognizerResult } from '@mediapipe/tasks-vision';
 import { GESTURE_MODEL_PATH, MEDIAPIPE_WASM_DIR } from '../config';
@@ -129,10 +129,72 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
     };
   }, [handMotion, onHandActive]);
 
-  // 调试画面在左上角，外面套一层圣诞外框（样式在 cameraFrame.css）。
+  // 调试画面默认在左上角，可以按住拖动（位置在隐藏后保留）。
+  // 拖动时直接修改元素的 translate，不经过 React 渲染；translate 只触发合成，不重新布局，
+  // 也不影响摄像头画面和识别。用 translate 而不是 transform：出现动画会占用 transform
+  const frameRef = useRef<HTMLDivElement>(null);
+  const drag = useRef({ x: 0, y: 0, pointerX: 0, pointerY: 0, startX: 0, startY: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 });
+
+  // 限制在窗口内：根据当前位置算出可移动的范围
+  const updateBounds = (el: HTMLElement) => {
+    const d = drag.current;
+    const rect = el.getBoundingClientRect();
+    const left = rect.left - d.x;   // 不平移时的位置
+    const top = rect.top - d.y;
+    d.minX = -left; d.maxX = window.innerWidth - left - rect.width;
+    d.minY = -top; d.maxY = window.innerHeight - top - rect.height;
+  };
+  const applyOffset = (el: HTMLElement, x: number, y: number) => {
+    const d = drag.current;
+    d.x = Math.min(Math.max(x, d.minX), Math.max(d.minX, d.maxX));
+    d.y = Math.min(Math.max(y, d.minY), Math.max(d.minY, d.maxY));
+    el.style.translate = `${d.x}px ${d.y}px`;
+  };
+
+  // 显示时恢复上次拖到的位置（窗口变小时收回窗口内）；隐藏时不平移，1px 的 video 留在左上角
+  useLayoutEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    if (!debugMode) { el.style.translate = ''; return; }
+    el.style.translate = `${drag.current.x}px ${drag.current.y}px`;
+    updateBounds(el);
+    applyOffset(el, drag.current.x, drag.current.y);
+  }, [debugMode]);
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!debugMode || e.button !== 0) return;
+    const el = e.currentTarget;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('is-dragging');
+    const d = drag.current;
+    d.pointerX = e.clientX; d.pointerY = e.clientY;
+    d.startX = d.x; d.startY = d.y;
+    updateBounds(el);
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (!el.hasPointerCapture(e.pointerId)) return;
+    const d = drag.current;
+    applyOffset(el, d.startX + e.clientX - d.pointerX, d.startY + e.clientY - d.pointerY);
+  };
+  const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.currentTarget.classList.remove('is-dragging');
+  };
+
+  // 外面套一层圣诞外框（样式在 cameraFrame.css）。
   // 不显示时 video 仍需留在页面中（1px、透明），摄像头画面才会持续更新、供识别使用
   return (
-    <div className={debugMode ? 'camera-frame is-visible' : 'camera-frame'} aria-hidden="true">
+    <div
+      ref={frameRef}
+      className={debugMode ? 'camera-frame is-visible' : 'camera-frame'}
+      aria-hidden="true"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
+    >
       <div className="camera-frame__lights">
         {Array.from({ length: CAMERA_FRAME_BULBS }, (_, i) => <span key={i} className="camera-frame__bulb" />)}
       </div>
