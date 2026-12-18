@@ -41,7 +41,12 @@ export const toBlocks = (letter: LetterContent, variant: ScrollVariant): LetterB
   return pages;
 };
 
-// 段落在多少个字符处断开：二分查找能放进 room 的最长前缀；英文尽量退到空格处断开
+// 拆段时留在本页的前半段至少要有这么多个字符，否则整段挪到下一页，
+// 避免页尾只剩一个序号、一个字或一个标点
+const MIN_SPLIT_CHARS = 6;
+
+// 段落在多少个字符处断开：二分查找能放进 room 的最长前缀；英文尽量退到空格处断开。
+// 返回 0 表示本页不拆，整段挪到下一页
 const findSplit = (para: Extract<LetterBlock, { kind: 'para' }>, room: number, measure: (b: LetterBlock) => number) => {
   let lo = 0;
   let hi = para.text.length - 1;
@@ -54,6 +59,7 @@ const findSplit = (para: Extract<LetterBlock, { kind: 'para' }>, room: number, m
     const space = para.text.lastIndexOf(' ', lo);
     if (space > lo - 30 && space > 0) lo = space;
   }
+  if (para.text.slice(0, lo).trim().length < MIN_SPLIT_CHARS) return 0;
   return lo;
 };
 
@@ -62,8 +68,19 @@ const findSplit = (para: Extract<LetterBlock, { kind: 'para' }>, room: number, m
  * @param authored  toBlocks 的结果
  * @param room      每页正文区域的可用高度（像素）
  * @param measure   测量一个内容块在信纸中占用的高度（含外边距）
+ * @param lineHeight 正文一行的高度（像素）
  */
-export const paginate = (authored: LetterBlock[][], room: number, measure: (b: LetterBlock) => number): LetterBlock[][] => {
+export const paginate = (
+  authored: LetterBlock[][],
+  room: number,
+  measure: (b: LetterBlock) => number,
+  lineHeight: number
+): LetterBlock[][] => {
+  // 段落的容差：中文和数字、英文用的是不同字体（宋体与 Palatino），
+  // 同一行里一旦出现中文，行盒会比只有数字 / 英文的行高出几像素。
+  // 不留容差时，"1." 这样的纯数字前缀量出来恰好放得下，加上一个汉字就超出，页尾就只剩一个序号。
+  // 半行的容差能吸收这几像素，又不会多放进一整行；多出的几像素落在信纸底部的内边距里
+  const paraRoom = room + lineHeight * 0.5;
   const pages: LetterBlock[][] = [];
   for (const blocks of authored) {
     let cur: LetterBlock[] = [];
@@ -87,12 +104,12 @@ export const paginate = (authored: LetterBlock[][], room: number, measure: (b: L
       let rest = block;
       for (;;) {
         const h = measure(rest);
-        if (used + h <= room) {
+        if (used + h <= paraRoom) {
           cur.push(rest);
           used += h;
           break;
         }
-        const n = findSplit(rest, room - used, measure);
+        const n = findSplit(rest, paraRoom - used, measure);
         if (n > 0) {
           // 前半段留在本页，后半段作为续段放到下一页
           cur.push({ ...rest, text: rest.text.slice(0, n).trimEnd() });

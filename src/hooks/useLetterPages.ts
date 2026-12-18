@@ -48,9 +48,13 @@ export const useLetterPages = (
       const padBottomPager = parseFloat(getComputedStyle(content).paddingBottom);
       content.classList.remove('has-pager');
 
-      let result = paginate(authored, maxHeight - padTop - padBottom, measure);
+      // 正文一行的高度：line-height 的计算值为像素
+      probe.className = 'scroll-letter__text';
+      const lineHeight = parseFloat(getComputedStyle(probe).lineHeight) || 0;
+
+      let result = paginate(authored, maxHeight - padTop - padBottom, measure, lineHeight);
       // 多于一页时底部要留出翻页按钮的位置，按更小的可用高度重新分页
-      if (result.length > 1) result = paginate(authored, maxHeight - padTop - padBottomPager, measure);
+      if (result.length > 1) result = paginate(authored, maxHeight - padTop - padBottomPager, measure, lineHeight);
       probe.remove();
       setPages(result);
     };
