@@ -1,6 +1,6 @@
 // 手势解读：把每一帧的识别结果转换成"散开/聚合"指令，并更新 HandMotion（拨动速度、捏、食指朝上）
 // 与摄像头、模型加载无关，纯逻辑，便于单独调整手势规则。
-import type { GestureRecognizerResult, NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { GestureRecognizerResult, Landmark, NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { CONFIG } from '../config';
 import { perfContext, perfEvent } from '../lib/perfLog';
 import type { HandMotion, SceneState } from '../types';
@@ -16,14 +16,11 @@ export type FrameOutcome = { gesture: SceneState | null; status: string | null }
 // 关键点坐标中 x 按画面宽、y 按画面高归一化，z 与 x 同尺度；x、z 乘上宽高比后三个方向的单位一致（画面高）
 const dist = (a: NormalizedLandmark, b: NormalizedLandmark, aspect: number) =>
   Math.hypot((a.x - b.x) * aspect, a.y - b.y, (a.z - b.z) * aspect);
-// 只看画面平面内的距离（不用 z）：反映摄像头实际看到的形状
-const dist2d = (a: NormalizedLandmark, b: NormalizedLandmark, aspect: number) =>
-  Math.hypot((a.x - b.x) * aspect, a.y - b.y);
 
 export const createHandTracker = (motion: HandMotion, onHandActive: (active: boolean) => void) => {
   const {
     motionWindowMs, minTravel, maxJump, maxFrameGapMs, rotateGain, tiltGain, classifyScore,
-    pinchEnter, pinchExit, pinchIndexReach, pinchSideEnter, pinchSideExit, pinchHoldMs,
+    pinchEnter, pinchExit, pinchIndexReach, pinchAngleEnter, pinchAngleExit, pinchHoldMs,
     pointScore, pointEnterMs, pointExitMs,
   } = CONFIG.gesture;
 
@@ -44,21 +41,61 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
     }
   };
 
+  // 手掌的朝向：食指根(5)→小指根(17) 这条线与摄像头视线的夹角（度）。
+  // 手掌正对摄像头时这条线与视线垂直，约 90°；手完全侧过来、两个指根前后重叠时约 0°。
+  // 优先用世界坐标（模型估计的三维坐标，单位为米，各方向尺度一致）；没有时用画面坐标换算
+  const knuckleAngle = (landmarks: NormalizedLandmark[], world: Landmark[] | undefined, aspect: number) => {
+    let dx: number; let dy: number; let dz: number;
+    if (world && world.length > 17) {
+      dx = world[17].x - world[5].x; dy = world[17].y - world[5].y; dz = world[17].z - world[5].z;
+    } else {
+      dx = (landmarks[17].x - landmarks[5].x) * aspect; dy = landmarks[17].y - landmarks[5].y; dz = (landmarks[17].z - landmarks[5].z) * aspect;
+    }
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-6) return 90;
+    return Math.acos(Math.min(1, Math.abs(dz) / len)) * (180 / Math.PI);
+  };
+
   // "捏"的姿势（单帧）：同时满足以下三条，阈值带迟滞，避免边界抖动
   //   1. 拇指尖(4)与食指尖(8)贴近
   //   2. 食指没有蜷进掌心（排除握拳）
-  //   3. 手侧对摄像头：手掌正对摄像头时，食指从竖起收回的途中指尖会扫过拇指尖，
-  //      在画面上与"正面捏"无法区分，因此只认侧向的捏
-  const isPinchPose = (landmarks: NormalizedLandmark[], aspect: number) => {
+  //   3. 手侧向摄像头（knuckleAngle 不超过 pinchAngleEnter）：手掌正对摄像头时，
+  //      食指从竖起收回的途中指尖会扫过拇指尖，在画面上与"正面捏"无法区分，因此只认侧向的捏
+  // 测量值存在 pinchCheck 中（复用同一个对象），供诊断日志使用
+  const pinchCheck = { pose: false, tip: 0, reach: 0, angle: 0 };
+  const checkPinch = (landmarks: NormalizedLandmark[], world: Landmark[] | undefined, aspect: number) => {
     const handSize = dist(landmarks[0], landmarks[9], aspect); // 手腕 → 中指根
-    if (handSize < 1e-4) return false;
-    const indexReach = dist(landmarks[8], landmarks[0], aspect) / handSize;
-    if (indexReach < pinchIndexReach) return false;
-    // 食指根(5)到小指根(17)在画面上的距离：手掌正对摄像头时最大，转到侧面时两点重叠
-    const sideRatio = dist2d(landmarks[5], landmarks[17], aspect) / handSize;
-    if (sideRatio >= (motion.pinch ? pinchSideExit : pinchSideEnter)) return false;
-    const tipRatio = dist(landmarks[4], landmarks[8], aspect) / handSize;
-    return tipRatio < (motion.pinch ? pinchExit : pinchEnter);
+    pinchCheck.pose = false;
+    if (handSize < 1e-4) return pinchCheck;
+    pinchCheck.tip = dist(landmarks[4], landmarks[8], aspect) / handSize;
+    pinchCheck.reach = dist(landmarks[8], landmarks[0], aspect) / handSize;
+    pinchCheck.angle = knuckleAngle(landmarks, world, aspect);
+    pinchCheck.pose = pinchCheck.reach >= pinchIndexReach
+      && pinchCheck.angle <= (motion.pinch ? pinchAngleExit : pinchAngleEnter)
+      && pinchCheck.tip < (motion.pinch ? pinchExit : pinchEnter);
+    return pinchCheck;
+  };
+
+  // 诊断日志：拇指尖和食指尖已经贴近、却没有判为捏时，记下是哪一条没满足（最多每 500ms 一条）；
+  // 进入捏时也记一次测量值。用于根据实际手势调整阈值，只在性能日志开启时记录
+  let lastDiagAt = 0;
+  const logPinchDiag = (wasPinch: boolean) => {
+    if (!CONFIG.perf.enabled) return;
+    const c = pinchCheck;
+    const values = `夹角 ${Math.round(c.angle)}° | 食指伸出 ${c.reach.toFixed(2)} | 指尖距离 ${c.tip.toFixed(2)}`;
+    if (!wasPinch && motion.pinch) { perfEvent(`手势诊断：进入捏 | ${values}`); return; }
+    if (motion.pinch || c.tip >= pinchEnter) return;
+    const now = performance.now();
+    if (now - lastDiagAt < 500) return;
+    lastDiagAt = now;
+    const reasons: string[] = [];
+    if (c.pose) {
+      reasons.push(motion.point ? '食指朝上刚结束' : `持续不足 ${pinchHoldMs}ms`);
+    } else {
+      if (c.angle > pinchAngleEnter) reasons.push(`手掌太正（夹角需 ≤${pinchAngleEnter}°）`);
+      if (c.reach < pinchIndexReach) reasons.push(`食指蜷得太紧（需 ≥${pinchIndexReach}）`);
+    }
+    perfEvent(`手势诊断：指尖已贴近但未判为捏，${reasons.join('、')} | ${values}`);
   };
 
   // 进入"捏"需要姿势持续 pinchHoldMs；姿势消失立即松开（退出已有迟滞阈值）
@@ -157,7 +194,11 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
 
     const { categoryName: name, score } = results.gestures[0][0];
     const landmarks = results.landmarks[0] as NormalizedLandmark[] | undefined;
-    if (landmarks) updatePinch(isPinchPose(landmarks, aspect));
+    if (landmarks) {
+      const wasPinch = motion.pinch;
+      updatePinch(checkPinch(landmarks, results.worldLandmarks?.[0], aspect).pose);
+      logPinchDiag(wasPinch);
+    }
     // 捏的时候不认 Pointing_Up
     updatePoint(!motion.pinch && name === 'Pointing_Up' && score > pointScore);
 

@@ -144,7 +144,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 张开手掌 `Open_Palm` | `processFrame` | 树散开 | 各场景组件 |
 | 握拳 `Closed_Fist` | `processFrame` | 树聚合 | 各场景组件 |
 | 手掌快速左右 / 上下移动 | `trackHandMotion` | 视角按惯性旋转 / 俯仰 | `useGestureCamera.ts` |
-| 侧向捏（手侧对摄像头，拇指尖与食指尖靠近，持续 `pinchHoldMs`） | `isPinchPose`、`updatePinch` | 树散开时一张照片飞到面前 | `PhotoOrnaments.tsx` |
+| 侧向捏（食指根→小指根与视线的夹角不超过 `pinchAngleEnter`，拇指尖与食指尖靠近，持续 `pinchHoldMs`） | `checkPinch`、`updatePinch`（诊断日志 `logPinchDiag`） | 树散开时一张照片飞到面前 | `PhotoOrnaments.tsx` |
 | 食指朝上 `Pointing_Up` | `updatePoint`（带去抖） | 随机一条便签或语音飞到面前 | `MessageCard.tsx` |
 
 摄像头原始画面没有镜像，调试画面通过 CSS `scaleX(-1)` 镜像显示（在 `cameraFrame.css` 中）。因此用户的手向左移时，原始坐标 x 增大，`handTracking.ts` 中的方向换算依赖这一点。
