@@ -47,7 +47,9 @@ src/
 │  ├─ Snowfall.tsx             下雪（雪粒 + 雪花），只在树聚合时出现，围绕镜头循环
 │  └─ useGestureCamera.ts      根据手势角速度旋转相机（惯性、俯仰限位）
 ├─ gesture/
-│  ├─ GestureController.tsx    加载模型、打开摄像头、逐帧识别、调试画面
+│  ├─ GestureController.tsx    打开摄像头、把画面发给识别线程、处理结果、调试画面
+│  ├─ gestureWorker.ts         识别线程（Web Worker）：加载 MediaPipe 模型并识别每帧画面
+│  ├─ gestureWorkerProtocol.ts 主线程与识别线程之间的消息格式
 │  └─ handTracking.ts          手势规则：捏、食指朝上、拨动、张开/握拳
 ├─ hooks/
 │  ├─ usePhotos.ts             按清单加载照片，失败的跳过
@@ -65,6 +67,7 @@ src/
 │  ├─ settingsYaml.ts          用户设置文件（YAML）的解析与生成
 │  ├─ sounds.ts                背景音（暴风雪、圣诞音乐）与卷轴的羊皮纸音效
 │  ├─ treeShape.ts             树的分层轮廓、树体 / 树表面（按体积 / 面积均匀）/ 散开位置的随机采样
+│  ├─ instancedMaterial.ts     合并绘制（InstancedMesh）的工具：创建实例网格、让自发光乘上实例颜色
 │  ├─ ornamentGeometry.ts      礼物盒、彩球、糖果棒的程序化造型和条纹贴图
 │  ├─ messageCanvas.ts         在 Canvas 上绘制便签和语音条
 │  ├─ snowflakeTexture.ts      在 Canvas 上绘制六角雪花贴图
@@ -95,12 +98,13 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 调整拨动灵敏度、惯性、捏和食指朝上的阈值 | `src/config.ts` 的 `CONFIG.gesture`。拨动按 `motionWindowMs` 时间窗口内的掌心位移计算手速（`handTracking.ts` 的 `trackHandMotion`），手要连续出现满一个窗口才生效，位移小于 `minTravel` 不算，单帧跳变超过 `maxJump` 时重新计时 |
 | 新增或修改手势 | `src/gesture/handTracking.ts` 的 `processFrame`；需要新的共享状态时，同时修改 `src/types.ts` 的 `HandMotion` 和 `handTracking.ts` 的 `createHandMotion` |
 | 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
-| 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
-| 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
+| 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；模型加载和识别在识别线程 `src/gesture/gestureWorker.ts` 中进行（GPU 初始化失败时改用 CPU），同一时间只识别一帧，结果回来后再发送最新画面。识别线程是 module worker，MediaPipe 依赖的 `importScripts` 不可用，由 `preloadLoader` 预先加载运行时脚本代替；`vite.config.ts` 的 `worker.format` 需保持 `'es'`。调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
+| 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；后期处理的抗锯齿倍数在 `CONFIG.render.multisampling`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
 | 树叶的颜色、光点、闪烁、大小、亮度 | `src/config.ts` 的 `CONFIG.foliage`；着色器在 `src/scene/Foliage.tsx` |
 | 树的轮廓（层数、每层收窄程度） | `src/config.ts` 的 `CONFIG.tree`；轮廓函数为 `src/lib/treeShape.ts` 的 `treeRadiusAt`，树叶、照片、装饰、彩灯都按它分布 |
 | 装饰的造型（丝带、挂扣、弯钩、条纹） | `src/lib/ornamentGeometry.ts` |
-| 装饰的材质、挂放姿态、翻滚 | `src/scene/ChristmasElements.tsx`，挂放速度在 `CONFIG.decorations` |
+| 装饰的材质、挂放姿态、翻滚 | `src/scene/ChristmasElements.tsx`，挂放速度在 `CONFIG.decorations`。装饰和彩灯（`FairyLights.tsx`）都用 InstancedMesh 合并绘制：每种部件一个实例网格，颜色用 `setColorAt` 设置，材质为白色并经 `lib/instancedMaterial.ts` 的 `tintEmissiveByInstanceColor` 让自发光乘上实例颜色；用了该函数的材质，其网格必须设置实例颜色，否则着色器编译失败。每帧的位置和朝向写入实例矩阵后要设 `instanceMatrix.needsUpdate`。彩灯的闪烁在着色器中计算 |
+| 照片的绘制方式 | `src/scene/PhotoOrnaments.tsx`：每张卡片的正反两面合并成一个几何体（`mergeFrontBack`），照片和相纸边框各一次绘制命令；边框材质按颜色共用，照片材质每张卡片一份（被捏住的那张单独调亮度） |
 | 照片的数量、大照片比例、亮度 | `src/config.ts` 的 `CONFIG.counts.ornaments`、`CONFIG.photos` |
 | 拍立得卡片的尺寸、留白（照片区域按照片宽高比生成） | `src/config.ts` 的 `CONFIG.photos.card`；生成逻辑为 `src/scene/PhotoOrnaments.tsx` 的 `createCardGeometry` |
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |

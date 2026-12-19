@@ -253,6 +253,8 @@ export default defineConfig({
   plugins: [react(), prunePublicAssets(PRUNE_PUBLIC_DIRS), mediaManifest(MEDIA_MANIFESTS), userSettingsDevStore(), perfLogDevStore()],
   // Tauri 开发模式需要固定端口（与 src-tauri/tauri.conf.json 中的 devUrl 一致）
   clearScreen: false,
+  // 手势识别线程（src/gesture/gestureWorker.ts）使用 ES 模块格式，开发和构建一致
+  worker: { format: 'es' },
   server: {
     port: 5173,
     strictPort: true,

@@ -1,5 +1,5 @@
 // 性能日志：记录启动和交互事件，并每隔 CONFIG.perf.intervalMs 汇总一次统计
-// （帧率、帧间隔、场景每帧的 JS 耗时、绘制命令数、手势识别耗时、长任务、JS 内存、系统 CPU 利用率）。
+// （帧率、帧间隔、场景每帧的 JS 耗时、绘制命令数、手势识别耗时与延迟、长任务、JS 内存、系统 CPU 利用率）。
 //
 // 输出位置：
 //   - 浏览器控制台，每行以 [perf] 开头（开发者工具 F12 → Console）
@@ -91,11 +91,13 @@ export const perfRenderMemory = (geometries: number, textures: number, programs:
   renderMemory = { geometries, textures, programs };
 };
 
-// 手势识别一次的耗时（由 GestureController 调用）。每个新的摄像头帧识别一次，次数 ≈ 摄像头实际帧率
-let recCount = 0; let recMsSum = 0; let recMsMax = 0;
-export const perfRecognize = (duration: number) => {
+// 手势识别一次的耗时和延迟（由 GestureController 调用）。
+// duration：识别本身的耗时，在识别线程中，不占用主线程；latency：从截取画面到结果回到主线程的时间
+let recCount = 0; let recMsSum = 0; let recMsMax = 0; let recLatencySum = 0; let recLatencyMax = 0;
+export const perfRecognize = (duration: number, latency: number) => {
   if (!enabled) return;
   recCount++; recMsSum += duration; if (duration > recMsMax) recMsMax = duration;
+  recLatencySum += latency; if (latency > recLatencyMax) recLatencyMax = latency;
 };
 
 // ---------- 定时汇总 ----------
@@ -128,11 +130,12 @@ const report = () => {
   }
 
   if (recCount > 0) {
-    parts.push(`手势识别 ${(recCount / (elapsed / 1000)).toFixed(1)} 次/秒 平均 ${ms(recMsSum / recCount)} / 最长 ${ms(recMsMax)} ms`);
+    parts.push(`手势识别 ${(recCount / (elapsed / 1000)).toFixed(1)} 次/秒 耗时 平均 ${ms(recMsSum / recCount)} / 最长 ${ms(recMsMax)} ms`);
+    parts.push(`识别延迟 平均 ${ms(recLatencySum / recCount)} / 最长 ${ms(recLatencyMax)} ms`);
   }
 
-  // 主线程上已测量部分的占用：场景每帧的 JS + 手势识别。其余（React、CSS 动画、音频解码等）不在其中
-  const measured = sceneMsSum + recMsSum;
+  // 主线程上已测量部分的占用：场景每帧的 JS。手势识别在独立线程中，不计入；React、CSS 动画、音频解码等也不在其中
+  const measured = sceneMsSum;
   parts.push(`主线程(已测部分) ${Math.round((measured / elapsed) * 100)}%`);
   parts.push(`长任务 ${longTaskCount} 个 共 ${Math.round(longTaskMs)} ms 最长 ${Math.round(longTaskMax)} ms`);
 
@@ -152,7 +155,7 @@ const report = () => {
 
   frames = 0; slowFrames = 0;
   sceneMsSum = 0; sceneMsMax = 0; callsSum = 0; callsMax = 0; trianglesSum = 0; pointsSum = 0;
-  recCount = 0; recMsSum = 0; recMsMax = 0;
+  recCount = 0; recMsSum = 0; recMsMax = 0; recLatencySum = 0; recLatencyMax = 0;
   longTaskCount = 0; longTaskMs = 0; longTaskMax = 0;
   windowStart = now;
 };

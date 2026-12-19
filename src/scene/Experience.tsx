@@ -56,7 +56,7 @@ export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
       <Snowfall state={sceneState} />
       <MessageCard handMotion={handMotion} />
 
-      <EffectComposer>
+      <EffectComposer multisampling={CONFIG.render.multisampling}>
         <Bloom luminanceThreshold={0.8} luminanceSmoothing={0.1} intensity={1.5} radius={0.5} mipmapBlur />
         {/* 暗角：darkness 过高会把画面四周压成纯黑 */}
         <Vignette eskil={false} offset={0.1} darkness={0.8} />

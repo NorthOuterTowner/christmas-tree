@@ -1,12 +1,13 @@
-// 手势识别：加载 MediaPipe 模型、打开摄像头、逐帧识别，并在调试模式下显示摄像头画面和手部关键点
+// 手势识别：打开摄像头，把每帧画面交给识别线程（gestureWorker.ts）识别，并在调试模式下显示摄像头画面和手部关键点
 // 手势规则（捏、食指朝上、拨动等）见 handTracking.ts
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MutableRefObject, PointerEvent as ReactPointerEvent } from 'react';
-import { GestureRecognizer, FilesetResolver, DrawingUtils } from '@mediapipe/tasks-vision';
+import { GestureRecognizer, DrawingUtils } from '@mediapipe/tasks-vision';
 import type { GestureRecognizerResult } from '@mediapipe/tasks-vision';
 import { GESTURE_MODEL_PATH, MEDIAPIPE_WASM_DIR } from '../config';
 import { perfEvent, perfRecognize } from '../lib/perfLog';
 import type { HandMotion, SceneState } from '../types';
+import type { GestureWorkerRequest, GestureWorkerResponse } from './gestureWorkerProtocol';
 import { createHandTracker } from './handTracking';
 import './cameraFrame.css';
 
@@ -31,7 +32,6 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
 
   useEffect(() => {
     let cancelled = false;
-    let gestureRecognizer: GestureRecognizer | null = null;
     let stream: MediaStream | null = null;
     let requestRef = 0;
     let lastVideoTime = -1;
@@ -48,23 +48,84 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
       latest.current.onStatus(s);
     };
 
-    const setup = async () => {
+    // 识别在独立线程（gestureWorker.ts）中进行，主线程只负责截取画面、发送和处理结果。
+    // 同一时间只有一帧在识别：识别期间摄像头送来的新画面只记一个标记，
+    // 上一帧的结果回来后立即截取当前最新的画面发送，不排队积压旧画面
+    const worker = new Worker(new URL('./gestureWorker.ts', import.meta.url), { type: 'module' });
+    const send = (msg: GestureWorkerRequest, transfer: Transferable[] = []) => worker.postMessage(msg, transfer);
+    let busy = false;
+    let frameWaiting = false;
+
+    const sendFrame = () => {
+      const video = videoRef.current;
+      if (cancelled || busy || !frameWaiting || !video || video.videoWidth === 0) return;
+      busy = true;
+      frameWaiting = false;
+      const timestamp = performance.now();
+      // createImageBitmap 由浏览器在后台复制画面，不阻塞主线程
+      createImageBitmap(video)
+        .then(bitmap => {
+          if (cancelled) { bitmap.close(); return; }
+          send({ type: 'frame', bitmap, timestamp }, [bitmap]);
+        })
+        .catch(() => { busy = false; });
+    };
+
+    const handleResult = (results: GestureRecognizerResult, timestamp: number, recognizeMs: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      // 延迟：从截取画面到结果回到主线程（含传输和排队），反映手势反应有多快
+      const latency = performance.now() - timestamp;
+      perfRecognize(recognizeMs, latency);
+      if (!firstRecognized) {
+        firstRecognized = true;
+        perfEvent(`手势：首次识别完成，识别 ${Math.round(recognizeMs)} ms，延迟 ${Math.round(latency)} ms，视频画面 ${video.videoWidth}×${video.videoHeight}`);
+      }
+      drawDebug(results);
+      const aspect = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 1;
+      const { gesture, status } = tracker.processFrame(results, aspect);
+      if (gesture) latest.current.onGesture(gesture);
+      if (latest.current.debugMode && status) setStatus(status);
+    };
+
+    const fail = (message: string) => {
+      if (cancelled) return;
+      setStatus(`ERROR: ${message || 'MODEL FAILED'}`);
+      perfEvent(`手势：启动失败 ${message}`);
+    };
+
+    let ready = false;
+    worker.onmessage = (event: MessageEvent<GestureWorkerResponse>) => {
+      if (cancelled) return;
+      const msg = event.data;
+      if (msg.type === 'ready') {
+        ready = true;
+        perfEvent(`手势：模型加载完成，用时 ${Math.round(msg.loadMs)} ms（识别线程，${msg.delegate} 模式）`);
+        if (msg.gpuError) perfEvent(`手势：GPU 模式初始化失败，已改用 CPU：${msg.gpuError}`);
+        startCamera();
+      } else if (msg.type === 'result') {
+        busy = false;
+        handleResult(msg.result, msg.timestamp, msg.recognizeMs);
+        sendFrame();
+      } else if (msg.type === 'error') {
+        if (!ready) { fail(msg.message); return; }
+        busy = false; // 单帧识别出错：跳过这一帧
+        perfEvent(`手势：识别出错 ${msg.message}`);
+      }
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      fail(event.message || '识别线程出错');
+    };
+
+    const setup = () => {
       setStatus("DOWNLOADING AI...");
+      perfEvent('手势：开始在识别线程中加载 MediaPipe 运行时和模型');
+      send({ type: 'init', wasmDir: MEDIAPIPE_WASM_DIR, modelPath: GESTURE_MODEL_PATH });
+    };
+
+    const startCamera = async () => {
       try {
-        perfEvent('手势：开始加载 MediaPipe 运行时和模型');
-        const loadStart = performance.now();
-        const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_DIR);
-        const recognizer = await GestureRecognizer.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: GESTURE_MODEL_PATH,
-            delegate: "GPU"
-          },
-          runningMode: "VIDEO",
-          numHands: 1
-        });
-        if (cancelled) { recognizer.close(); return; }
-        gestureRecognizer = recognizer;
-        perfEvent(`手势：模型加载完成，用时 ${Math.round(performance.now() - loadStart)} ms（GPU 模式）`);
         setStatus("REQUESTING CAMERA...");
         if (!navigator.mediaDevices?.getUserMedia) {
           setStatus("ERROR: CAMERA PERMISSION DENIED");
@@ -83,8 +144,7 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
           requestRef = requestAnimationFrame(predictWebcam);
         }
       } catch (err) {
-        if (!cancelled) setStatus(`ERROR: ${(err instanceof Error && err.message) || 'MODEL FAILED'}`);
-        perfEvent(`手势：启动失败 ${(err instanceof Error && err.message) || String(err)}`);
+        fail((err instanceof Error && err.message) || String(err));
       }
     };
 
@@ -117,22 +177,11 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
       if (cancelled) return;
       const video = videoRef.current;
       // 只在摄像头送来新的一帧时识别：屏幕刷新率（60~144Hz）通常高于摄像头帧率（30fps），
-      // 以前每次刷新都识别一次，同一帧画面被重复识别，白白占用 GPU
-      if (gestureRecognizer && video && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
+      // 每次刷新都识别会把同一帧画面重复识别，白白占用 GPU
+      if (video && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
         lastVideoTime = video.currentTime;
-        const recStart = performance.now();
-        const results = gestureRecognizer.recognizeForVideo(video, recStart);
-        const recMs = performance.now() - recStart;
-        perfRecognize(recMs);
-        if (!firstRecognized) {
-          firstRecognized = true;
-          perfEvent(`手势：首次识别完成，用时 ${Math.round(recMs)} ms，视频画面 ${video.videoWidth}×${video.videoHeight}`);
-        }
-        drawDebug(results);
-        const aspect = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 1;
-        const { gesture, status } = tracker.processFrame(results, aspect);
-        if (gesture) latest.current.onGesture(gesture);
-        if (latest.current.debugMode && status) setStatus(status);
+        frameWaiting = true;
+        sendFrame();
       }
       requestRef = requestAnimationFrame(predictWebcam);
     };
@@ -142,7 +191,8 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
       cancelled = true;
       cancelAnimationFrame(requestRef);
       stream?.getTracks().forEach(t => t.stop());
-      gestureRecognizer?.close();
+      send({ type: 'close' });
+      worker.terminate();
     };
   }, [handMotion, onHandActive]);
 

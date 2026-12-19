@@ -4,6 +4,7 @@ import type { MutableRefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MathUtils } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
 import { getTreeSurfacePosition, pick, randomEuler, randomInCube } from '../lib/treeShape';
 import type { HandMotion, SceneState } from '../types';
@@ -14,12 +15,22 @@ type Props = {
   textures: THREE.Texture[]; // 至少有一张；没有照片时由上层直接不渲染本组件
 };
 
-// 设置一张拍立得正反两面照片的自发光强度
+// 设置一张拍立得照片（正反两面在同一个网格中）的自发光强度
 const setPhotoEmissive = (group: THREE.Object3D, value: number) => {
-  for (const side of group.children) {
-    const photoMesh = side.children[0] as THREE.Mesh | undefined;
-    if (photoMesh?.material) (photoMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = value;
-  }
+  const photoMesh = group.children[0] as THREE.Mesh | undefined;
+  if (photoMesh?.material) (photoMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = value;
+};
+
+// 把一面拍立得的平面复制一份翻到背面，与正面合并成一个几何体：正反两面一次绘制命令画完。
+// offset 为正面在 +Z 方向的位置，背面在 -offset 处、朝向 -Z
+const mergeFrontBack = (plane: THREE.PlaneGeometry, y: number, offset: number) => {
+  const front = plane.clone().translate(0, y, offset);
+  const back = plane.clone().rotateY(Math.PI).translate(0, y, -offset);
+  const merged = mergeGeometries([front, back]) ?? front;
+  if (merged !== front) front.dispose();
+  back.dispose();
+  plane.dispose();
+  return merged;
 };
 
 // 读取图片本身的宽高比；读不到时按正方形处理
@@ -31,7 +42,8 @@ const getAspect = (texture: THREE.Texture) => {
 };
 
 // 按照片比例生成卡片：照片区域与照片同比例（不拉伸、不裁切），相纸边框包住照片区域
-// 卡片以原点为中心，照片区域偏上，下方留出拍立得较宽的白边
+// 卡片以原点为中心，照片区域偏上，下方留出拍立得较宽的白边。
+// 照片在相纸前方 0.01，正反两面相距 0.03（与原来分开的正反两面位置相同）
 const createCardGeometry = (aspect: number) => {
   const { photoArea, maxSide, margin, bottomMargin } = CONFIG.photos.card;
   let w = Math.sqrt(photoArea * aspect);
@@ -39,9 +51,8 @@ const createCardGeometry = (aspect: number) => {
   const shrink = Math.min(1, maxSide / Math.max(w, h));
   w *= shrink; h *= shrink;
   return {
-    photo: new THREE.PlaneGeometry(w, h),
-    border: new THREE.PlaneGeometry(w + margin * 2, h + margin + bottomMargin),
-    photoY: (bottomMargin - margin) / 2,
+    photo: mergeFrontBack(new THREE.PlaneGeometry(w, h), (bottomMargin - margin) / 2, 0.015),
+    border: mergeFrontBack(new THREE.PlaneGeometry(w + margin * 2, h + margin + bottomMargin), 0, 0.005),
   };
 };
 
@@ -58,7 +69,13 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
     forward: new THREE.Vector3(),
     focusQuat: new THREE.Quaternion(),
     parentQuat: new THREE.Quaternion(),
+    lookPos: new THREE.Vector3(),
   }), []);
+
+  // 相纸边框的材质按颜色共用（照片的材质每张卡片一份，因为被捏住的那张要单独调亮度）
+  const borderMaterials = useMemo(() => new Map(CONFIG.colors.borders.map(c =>
+    [c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, metalness: 0, side: THREE.FrontSide })] as const)), []);
+  useEffect(() => () => borderMaterials.forEach(m => m.dispose()), [borderMaterials]);
 
   // 每张照片一套卡片几何体，同一张照片的多个拍立得共用
   const cards = useMemo(() => textures.map(t => createCardGeometry(getAspect(t))), [textures]);
@@ -158,8 +175,7 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
       group.position.copy(objData.currentPos);
 
       if (isFormed) {
-        const targetLookPos = new THREE.Vector3(group.position.x * 2, group.position.y + 0.5, group.position.z * 2);
-        group.lookAt(targetLookPos);
+        group.lookAt(tmp.lookPos.set(group.position.x * 2, group.position.y + 0.5, group.position.z * 2));
 
         const wobbleX = Math.sin(time * objData.wobbleSpeed + objData.wobbleOffset) * 0.05;
         const wobbleZ = Math.cos(time * objData.wobbleSpeed * 0.8 + objData.wobbleOffset) * 0.05;
@@ -173,42 +189,27 @@ export const PhotoOrnaments = ({ state, handMotion, textures }: Props) => {
     });
   });
 
-  // 一面拍立得：与照片同比例的照片区域 + 包住它的相纸边框
+  // 一张拍立得 = 照片（正反两面合并）+ 相纸边框（正反两面合并），共 2 次绘制命令。
   // 照片网格必须是第一个子节点，setPhotoEmissive 依赖这个顺序
-  const renderFace = (textureIndex: number, borderColor: string) => {
-    const texture = textures[textureIndex];
-    const card = cards[textureIndex];
-    return (
-      <>
-        <mesh geometry={card.photo} position={[0, card.photoY, 0]}>
-          <meshStandardMaterial
-            map={texture}
-            roughness={0.5} metalness={0}
-            emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={CONFIG.photos.emissive}
-            side={THREE.FrontSide}
-          />
-        </mesh>
-        <mesh geometry={card.border} position={[0, 0, -0.01]}>
-          <meshStandardMaterial color={borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
-        </mesh>
-      </>
-    );
-  };
-
   return (
     <group ref={groupRef}>
-      {data.map((obj, i) => (
-        <group key={i} scale={[obj.scale, obj.scale, obj.scale]} rotation={state === 'CHAOS' ? obj.chaosRotation : [0, 0, 0]}>
-          {/* 正面 */}
-          <group position={[0, 0, 0.015]}>
-            {renderFace(obj.textureIndex, obj.borderColor)}
+      {data.map((obj, i) => {
+        const texture = textures[obj.textureIndex];
+        const card = cards[obj.textureIndex];
+        return (
+          <group key={i} scale={[obj.scale, obj.scale, obj.scale]} rotation={state === 'CHAOS' ? obj.chaosRotation : [0, 0, 0]}>
+            <mesh geometry={card.photo}>
+              <meshStandardMaterial
+                map={texture}
+                roughness={0.5} metalness={0}
+                emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={CONFIG.photos.emissive}
+                side={THREE.FrontSide}
+              />
+            </mesh>
+            <mesh geometry={card.border} material={borderMaterials.get(obj.borderColor)} />
           </group>
-          {/* 背面 */}
-          <group position={[0, 0, -0.015]} rotation={[0, Math.PI, 0]}>
-            {renderFace(obj.textureIndex, obj.borderColor)}
-          </group>
-        </group>
-      ))}
+        );
+      })}
     </group>
   );
 };
