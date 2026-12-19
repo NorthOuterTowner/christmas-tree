@@ -16,8 +16,11 @@ import { createHandMotion } from './gesture/handTracking';
 import { useAmbience } from './hooks/useAmbience';
 import { useAudioUnlock } from './hooks/useAudioUnlock';
 import { useLetter } from './hooks/useLetter';
+import { usePerfEvent } from './hooks/usePerfEvent';
 import { CONFIG } from './config';
+import { perfContext } from './lib/perfLog';
 import { Experience } from './scene/Experience';
+import { PerfMonitor } from './scene/PerfMonitor';
 import { SceneReady } from './scene/SceneReady';
 import type { HandMotion, SceneState } from './types';
 import { AiStatus, DebugButton, ScrollShortcuts } from './ui/Hud';
@@ -83,6 +86,18 @@ export default function GrandTreeApp() {
     return () => window.clearTimeout(t);
   }, [sceneVisible]);
 
+  // 性能日志：启动各阶段、树的形态、卷轴、摄像头画面的切换（见 lib/perfLog.ts）
+  usePerfEvent(letter === undefined ? null : letter ? '启动：卷轴信已读取，开始展开卷轴和播放烟花' : '启动：没有卷轴信，跳过烟花');
+  usePerfEvent(letterSettled ? '启动：卷轴展开完成' : null);
+  usePerfEvent(fireworksDone ? '启动：烟花结束' : null);
+  usePerfEvent(sceneStarted ? '启动：开始创建 3D 场景' : null);
+  usePerfEvent(sceneVisible ? `启动：3D 场景已渲染 ${CONFIG.startup.sceneReadyFrames} 帧，开始淡入` : null);
+  usePerfEvent(gestureStarted ? '启动：开始加载手势识别' : null);
+  usePerfEvent(`树：${sceneState === 'FORMED' ? '聚合' : '散开'}`);
+  usePerfEvent(`卷轴：${shownScroll === null ? '全部收起' : `显示 ${shownScroll}`}`);
+  usePerfEvent(gestureStarted ? `摄像头画面：${debugMode ? '显示' : '隐藏'}` : null);
+  useEffect(() => { perfContext({ state: sceneState }); }, [sceneState]);
+
   return (
     <div style={{ width: '100vw', height: '100vh', backgroundColor: '#000', position: 'relative', overflow: 'hidden' }}>
       <div
@@ -96,6 +111,7 @@ export default function GrandTreeApp() {
           <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows>
             <Experience sceneState={sceneState} handMotion={handMotion} handActive={handActive} />
             <SceneReady frames={CONFIG.startup.sceneReadyFrames} onReady={onSceneReady} />
+            {CONFIG.perf.enabled && <PerfMonitor />}
           </Canvas>
         )}
       </div>

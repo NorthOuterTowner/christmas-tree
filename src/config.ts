@@ -151,6 +151,14 @@ export const CONFIG = {
     pointEnterMs: 150,       // 持续识别到这么久才算"出现"，防止误触发
     pointExitMs: 400         // 持续丢失这么久才算"放下"，防止识别闪断导致便签来回飞
   },
+  perf: {
+    // 性能日志（见 src/lib/perfLog.ts）：记录启动和交互事件，并每隔 intervalMs 汇总一次帧率、耗时等。
+    // 输出到浏览器控制台；开发模式下同时写入项目根目录的 perf-logs/，并附带系统 CPU 利用率。
+    // 默认只在开发模式（npm run dev / npm run tauri:dev）开启，打包后的应用不记录
+    enabled: import.meta.env.DEV,
+    intervalMs: 2000,        // 每隔多久汇总一次统计
+    longFrameMs: 50          // 两帧间隔超过此值记为"慢帧"（60Hz 屏幕正常约 16.7ms）
+  },
   volume: {
     // 音量的默认值（0~1）。用户在应用中调节后保存到设置文件（见 lib/userSettings.ts），
     // 启动时先读设置文件，文件不存在或缺少某一项时才用这里的值。

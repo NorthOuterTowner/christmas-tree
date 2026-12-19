@@ -36,3 +36,6 @@ user-settings.yaml.tmp
 
 # youzi-imgmin 压缩备份与报告
 .imgmin/
+
+# 开发模式下的性能日志，见 vite.config.ts 的 perf-log 插件
+perf-logs/

@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { readdir, readFile, rename, rm, rmdir, mkdir, writeFile } from 'node:fs/promises'
+import { appendFile, readdir, readFile, rename, rm, rmdir, mkdir, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 
 // --- 便签 / 语音清单 ---
@@ -69,6 +70,16 @@ function mediaManifest(rules: typeof MEDIA_MANIFESTS): Plugin {
 // --- 开发模式的用户设置文件 ---
 // 浏览器中运行 npm run dev 时，页面无法直接写文件：由开发服务器代为读写项目根目录的 user-settings.yaml
 // （已加入 .gitignore）。桌面端由 Tauri 写到系统的应用配置目录，构建后的网页写到 localStorage，见 src/lib/userSettings.ts
+// 只接受来自本页面的请求：带了 Origin 头时，其主机必须与开发服务器一致
+const isSameOrigin = (origin: string | undefined, host: string | undefined) => {
+  if (!origin) return true
+  try {
+    return new URL(origin).host === host
+  } catch {
+    return false // 例如沙箱 iframe 发出的 Origin: null
+  }
+}
+
 const USER_SETTINGS_ENDPOINT = '/__user-settings'
 const USER_SETTINGS_FILE = 'user-settings.yaml'
 const USER_SETTINGS_MAX_BYTES = 64 * 1024
@@ -84,17 +95,7 @@ function userSettingsDevStore(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         if ((req.url ?? '').split('?')[0] !== USER_SETTINGS_ENDPOINT) return next()
-        // 只接受来自本页面的请求：带了 Origin 头时，其主机必须与开发服务器一致
-        const origin = req.headers.origin
-        let sameOrigin = true
-        if (origin) {
-          try {
-            sameOrigin = new URL(origin).host === req.headers.host
-          } catch {
-            sameOrigin = false // 例如沙箱 iframe 发出的 Origin: null
-          }
-        }
-        if (!sameOrigin) {
+        if (!isSameOrigin(req.headers.origin, req.headers.host)) {
           res.statusCode = 403
           return res.end()
         }
@@ -139,6 +140,79 @@ function userSettingsDevStore(): Plugin {
   }
 }
 
+// --- 开发模式的性能日志 ---
+// 页面（src/lib/perfLog.ts）每隔几秒把日志发过来，这里追加写入项目根目录 perf-logs/<页面打开时间>.log（已加入 .gitignore），
+// 并在回复中附带系统 CPU 利用率（所有核的平均值、最忙的一个核）和系统内存占用。
+// 浏览器页面读不到 CPU 利用率，所以由开发服务器用 os.cpus() 计算；统计的是整台电脑，不只是本应用
+const PERF_LOG_ENDPOINT = '/__perf-log' // 与 src/lib/perfLog.ts 保持一致
+const PERF_LOG_DIR = 'perf-logs'
+const PERF_LOG_MAX_BYTES = 512 * 1024
+
+type CpuSample = { idle: number; total: number }[]
+const sampleCpu = (): CpuSample => os.cpus().map(({ times: t }) => ({ idle: t.idle, total: t.user + t.nice + t.sys + t.idle + t.irq }))
+
+function perfLogDevStore(): Plugin {
+  let dir = ''
+  let lastCpu = sampleCpu()
+  // 距上次请求以来的 CPU 利用率（%）
+  const cpuUsage = () => {
+    const now = sampleCpu()
+    const perCore = now.map((c, i) => {
+      const prev = lastCpu[i]
+      const total = prev ? c.total - prev.total : 0
+      return total > 0 ? (1 - (c.idle - prev.idle) / total) * 100 : 0
+    })
+    lastCpu = now
+    const avg = perCore.reduce((s, v) => s + v, 0) / Math.max(1, perCore.length)
+    return { cpu: Math.round(avg), maxCore: Math.round(Math.max(0, ...perCore)) }
+  }
+  return {
+    name: 'perf-log',
+    apply: 'serve',
+    configResolved(config) {
+      dir = path.resolve(config.root, PERF_LOG_DIR)
+    },
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if ((req.url ?? '').split('?')[0] !== PERF_LOG_ENDPOINT || req.method !== 'POST') return next()
+        if (!isSameOrigin(req.headers.origin, req.headers.host)) {
+          res.statusCode = 403
+          return res.end()
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        for await (const chunk of req) {
+          size += (chunk as Buffer).length
+          if (size > PERF_LOG_MAX_BYTES) {
+            res.statusCode = 413
+            return res.end()
+          }
+          chunks.push(chunk as Buffer)
+        }
+        try {
+          const { session, lines } = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as { session?: unknown; lines?: unknown }
+          // session 用作文件名，只接受数字、字母和短横线
+          if (typeof session !== 'string' || !/^[\w-]{1,40}$/.test(session) || !Array.isArray(lines)) {
+            res.statusCode = 400
+            return res.end()
+          }
+          const text = lines.filter((l): l is string => typeof l === 'string').map(l => `${l}\n`).join('')
+          await mkdir(dir, { recursive: true })
+          await appendFile(path.join(dir, `${session}.log`), text, 'utf-8')
+        } catch (err) {
+          console.warn('[perf-log] 写入失败', err)
+          res.statusCode = 500
+          return res.end()
+        }
+        const memUsed = Math.round((1 - os.freemem() / os.totalmem()) * 100)
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(JSON.stringify({ ...cpuUsage(), memUsed }))
+      })
+    },
+  }
+}
+
 // public/ 下的内容会原样复制进 dist/，并被 Tauri 打进安装包。
 // 这里列出"代码没有用到"的目录：构建后只保留 keep 中的文件，其余删除，以减小安装包体积。
 // 注意：如果在代码里换用了别的 HDR / 模型，需要把对应文件名加进 keep。
@@ -176,7 +250,7 @@ function prunePublicAssets(rules: typeof PRUNE_PUBLIC_DIRS): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), prunePublicAssets(PRUNE_PUBLIC_DIRS), mediaManifest(MEDIA_MANIFESTS), userSettingsDevStore()],
+  plugins: [react(), prunePublicAssets(PRUNE_PUBLIC_DIRS), mediaManifest(MEDIA_MANIFESTS), userSettingsDevStore(), perfLogDevStore()],
   // Tauri 开发模式需要固定端口（与 src-tauri/tauri.conf.json 中的 devUrl 一致）
   clearScreen: false,
   server: {

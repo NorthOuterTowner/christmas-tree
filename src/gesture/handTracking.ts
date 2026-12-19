@@ -2,6 +2,7 @@
 // 与摄像头、模型加载无关，纯逻辑，便于单独调整手势规则。
 import type { GestureRecognizerResult, NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { CONFIG } from '../config';
+import { perfContext, perfEvent } from '../lib/perfLog';
 import type { HandMotion, SceneState } from '../types';
 
 export const createHandMotion = (): HandMotion => ({
@@ -147,7 +148,7 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
 
   // 处理一帧识别结果；aspect 为摄像头画面的宽高比，用于把关键点换算成各方向单位一致的坐标
   // 捏与食指朝上互斥，先出现的一方保持到结束；两者都优先于张开手掌 / 握拳
-  const processFrame = (results: GestureRecognizerResult, aspect: number): FrameOutcome => {
+  const interpret = (results: GestureRecognizerResult, aspect: number): FrameOutcome => {
     if (results.gestures.length === 0) {
       resetHandMotion();
       updatePoint(false); // 手离开画面：超过 pointExitMs 后便签飞回
@@ -172,6 +173,19 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
     }
 
     if (landmarks) trackHandMotion(landmarks);
+    return outcome;
+  };
+
+  // 在 interpret 前后比较手、捏、食指朝上三种状态，变化时记一条性能日志（见 lib/perfLog.ts）
+  const processFrame = (results: GestureRecognizerResult, aspect: number): FrameOutcome => {
+    const { active, pinch, point } = motion;
+    const outcome = interpret(results, aspect);
+    if (motion.active !== active) perfEvent(motion.active ? '手势：手进入画面' : '手势：手离开画面');
+    if (motion.pinch !== pinch) perfEvent(motion.pinch ? '手势：开始捏' : '手势：松开捏');
+    if (motion.point !== point) perfEvent(motion.point ? '手势：食指朝上' : '手势：食指放下');
+    if (motion.active !== active || motion.pinch !== pinch || motion.point !== point) {
+      perfContext({ hand: motion.active, pinch: motion.pinch, point: motion.point });
+    }
     return outcome;
   };
 

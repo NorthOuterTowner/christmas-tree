@@ -43,6 +43,7 @@ src/
 │  ├─ TopStar.tsx              树顶五角星，可贴 top 照片
 │  ├─ MessageCard.tsx          便签 / 语音条；"食指朝上"手势触发
 │  ├─ SceneReady.tsx           场景渲染满若干帧后通知 App 淡入画布
+│  ├─ PerfMonitor.tsx          性能日志的 3D 部分：渲染器信息、逐帧的帧间隔、JS 耗时、绘制命令数
 │  ├─ Snowfall.tsx             下雪（雪粒 + 雪花），只在树聚合时出现，围绕镜头循环
 │  └─ useGestureCamera.ts      根据手势角速度旋转相机（惯性、俯仰限位）
 ├─ gesture/
@@ -54,9 +55,11 @@ src/
 │  ├─ useLetterPages.ts        在隐藏容器中测量内容块高度，计算卷轴信的自动分页
 │  ├─ useAmbience.ts           烟花结束后启动背景音，暴风雪音量跟随树的状态
 │  ├─ useVolumeSettings.ts     在组件中读取当前的音量设置
-│  └─ useAudioUnlock.ts        首次点击或按键时解锁 AudioContext
+│  ├─ useAudioUnlock.ts        首次点击或按键时解锁 AudioContext
+│  └─ usePerfEvent.ts          在组件中记录性能日志事件
 ├─ lib/
 │  ├─ assets.ts                读取文件夹清单、读取文本、识别回退的 index.html
+│  ├─ perfLog.ts               性能日志：事件、定时统计，输出到控制台和开发模式的 perf-logs/
 │  ├─ audio.ts                 共享 AudioContext、音频解码缓存、音量设置（总音量、静音、各类声音的比例）及其增益节点
 │  ├─ userSettings.ts          用户设置的读取与保存（桌面端 AppData / 开发模式项目文件 / localStorage）
 │  ├─ settingsYaml.ts          用户设置文件（YAML）的解析与生成
@@ -119,6 +122,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 开场烟花（数量、颜色、时长、位置范围） | `src/config.ts` 的 `CONFIG.fireworks`；随机编排在 `src/lib/fireworks.ts`，绘制在 `src/ui/Fireworks.tsx` 与 `src/ui/fireworks.css`。动画同样只能改 `transform` / `opacity` |
 | 开场烟花音效（文件、开始时间、重复遍数） | `CONFIG.fireworks.sounds`，音频在 `public/sound-effect/`；按时间轴播放的逻辑在 `src/lib/fireworkSound.ts`。桌面端能在启动时自动出声，依赖 `src-tauri/tauri.conf.json` 中 `additionalBrowserArgs` 的 `--autoplay-policy=no-user-gesture-required`，修改该项时要保留前面默认的 `--disable-features=...` |
 | 启动顺序（先卷轴和烟花、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
+| 性能日志（事件、帧率、耗时、CPU） | 汇总与输出在 `src/lib/perfLog.ts`，参数在 `CONFIG.perf`（默认只在开发模式开启）；逐帧统计在 `src/scene/PerfMonitor.tsx`；开发模式写文件和读取系统 CPU 利用率在 `vite.config.ts` 的 perf-log 插件，日志在项目根目录 `perf-logs/`。新增事件调用 `perfEvent`（组件中用 `usePerfEvent`），逐帧调用的函数不要创建对象 |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
 | 打包流程 | `package-scripts/package.ps1`；参数有 `-SkipInstall`、`-CompressPhotos`、`-Quality`、`-CompressOnly`。同目录的每个 .bat 对应一种参数组合，新增参数组合时加一个 .bat，并同步 `README.md` 的打包一节 |
 
