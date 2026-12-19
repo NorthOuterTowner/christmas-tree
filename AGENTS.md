@@ -133,14 +133,14 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 
 `handMotion` 每秒更新几十次，因此放在 ref 中，避免每帧触发 React 重渲染。新增的逐帧状态同样放进 `HandMotion`，不要改用 React state。
 
-手势的判定优先级为：捏 > 食指朝上 > 张开手掌 / 握拳。捏或食指朝上时，不切换散开和聚合，也不拨动视角。手势与效果的对应关系如下：
+捏与食指朝上互斥，先出现的一方保持到结束（食指朝上放下后的 `pointExitMs` 内也不会进入捏），两者都优先于张开手掌 / 握拳。捏或食指朝上时，不切换散开和聚合，也不拨动视角。手势与效果的对应关系如下：
 
 | 手势 | 判定位置 | 效果 | 效果位置 |
 | --- | --- | --- | --- |
 | 张开手掌 `Open_Palm` | `processFrame` | 树散开 | 各场景组件 |
 | 握拳 `Closed_Fist` | `processFrame` | 树聚合 | 各场景组件 |
 | 手掌快速左右 / 上下移动 | `trackHandMotion` | 视角按惯性旋转 / 俯仰 | `useGestureCamera.ts` |
-| 捏（拇指尖与食指尖靠近） | `detectPinch` | 树散开时一张照片飞到面前 | `PhotoOrnaments.tsx` |
+| 侧向捏（手侧对摄像头，拇指尖与食指尖靠近，持续 `pinchHoldMs`） | `isPinchPose`、`updatePinch` | 树散开时一张照片飞到面前 | `PhotoOrnaments.tsx` |
 | 食指朝上 `Pointing_Up` | `updatePoint`（带去抖） | 随机一条便签或语音飞到面前 | `MessageCard.tsx` |
 
 摄像头原始画面没有镜像，调试画面通过 CSS `scaleX(-1)` 镜像显示（在 `cameraFrame.css` 中）。因此用户的手向左移时，原始坐标 x 增大，`handTracking.ts` 中的方向换算依赖这一点。

@@ -113,7 +113,8 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
         lastVideoTime = video.currentTime;
         const results = gestureRecognizer.recognizeForVideo(video, performance.now());
         drawDebug(results);
-        const { gesture, status } = tracker.processFrame(results);
+        const aspect = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 1;
+        const { gesture, status } = tracker.processFrame(results, aspect);
         if (gesture) latest.current.onGesture(gesture);
         if (latest.current.debugMode && status) setStatus(status);
       }

@@ -12,12 +12,18 @@ export const createHandMotion = (): HandMotion => ({
 // 一帧的解读结果：gesture 为要切换到的形态（没有则为 null），status 为调试信息（没有则为 null）
 export type FrameOutcome = { gesture: SceneState | null; status: string | null };
 
-const dist = (a: NormalizedLandmark, b: NormalizedLandmark) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+// 关键点坐标中 x 按画面宽、y 按画面高归一化，z 与 x 同尺度；x、z 乘上宽高比后三个方向的单位一致（画面高）
+const dist = (a: NormalizedLandmark, b: NormalizedLandmark, aspect: number) =>
+  Math.hypot((a.x - b.x) * aspect, a.y - b.y, (a.z - b.z) * aspect);
+// 只看画面平面内的距离（不用 z）：反映摄像头实际看到的形状
+const dist2d = (a: NormalizedLandmark, b: NormalizedLandmark, aspect: number) =>
+  Math.hypot((a.x - b.x) * aspect, a.y - b.y);
 
 export const createHandTracker = (motion: HandMotion, onHandActive: (active: boolean) => void) => {
   const {
     motionWindowMs, minTravel, maxJump, maxFrameGapMs, rotateGain, tiltGain, classifyScore,
-    pinchEnter, pinchExit, pinchIndexReach, pointScore, pointEnterMs, pointExitMs,
+    pinchEnter, pinchExit, pinchIndexReach, pinchSideEnter, pinchSideExit, pinchHoldMs,
+    pointScore, pointEnterMs, pointExitMs,
   } = CONFIG.gesture;
 
   // Pointing_Up 去抖：持续出现 pointEnterMs 才置为 true，持续消失 pointExitMs 才置为 false
@@ -37,14 +43,33 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
     }
   };
 
-  // "捏"：拇指尖(4)与食指尖(8)贴近，且食指没有蜷进掌心（排除握拳）；带迟滞，避免边界抖动
-  const detectPinch = (landmarks: NormalizedLandmark[]) => {
-    const handSize = dist(landmarks[0], landmarks[9]); // 手腕 → 中指根
+  // "捏"的姿势（单帧）：同时满足以下三条，阈值带迟滞，避免边界抖动
+  //   1. 拇指尖(4)与食指尖(8)贴近
+  //   2. 食指没有蜷进掌心（排除握拳）
+  //   3. 手侧对摄像头：手掌正对摄像头时，食指从竖起收回的途中指尖会扫过拇指尖，
+  //      在画面上与"正面捏"无法区分，因此只认侧向的捏
+  const isPinchPose = (landmarks: NormalizedLandmark[], aspect: number) => {
+    const handSize = dist(landmarks[0], landmarks[9], aspect); // 手腕 → 中指根
     if (handSize < 1e-4) return false;
-    const tipRatio = dist(landmarks[4], landmarks[8]) / handSize;
-    const indexReach = dist(landmarks[8], landmarks[0]) / handSize;
+    const indexReach = dist(landmarks[8], landmarks[0], aspect) / handSize;
     if (indexReach < pinchIndexReach) return false;
-    return motion.pinch ? tipRatio < pinchExit : tipRatio < pinchEnter;
+    // 食指根(5)到小指根(17)在画面上的距离：手掌正对摄像头时最大，转到侧面时两点重叠
+    const sideRatio = dist2d(landmarks[5], landmarks[17], aspect) / handSize;
+    if (sideRatio >= (motion.pinch ? pinchSideExit : pinchSideEnter)) return false;
+    const tipRatio = dist(landmarks[4], landmarks[8], aspect) / handSize;
+    return tipRatio < (motion.pinch ? pinchExit : pinchEnter);
+  };
+
+  // 进入"捏"需要姿势持续 pinchHoldMs；姿势消失立即松开（退出已有迟滞阈值）
+  // 食指朝上期间（含放下后的 pointExitMs）不进入"捏"：收回食指的动作不会被当成捏
+  let pinchSince = 0;
+  const updatePinch = (pose: boolean) => {
+    if (!pose) { pinchSince = 0; motion.pinch = false; return; }
+    if (motion.pinch) return;
+    if (motion.point) { pinchSince = 0; return; }
+    const now = performance.now();
+    if (!pinchSince) pinchSince = now;
+    if (now - pinchSince >= pinchHoldMs) motion.pinch = true;
   };
 
   // ---------- "拨动"视角 ----------
@@ -116,13 +141,13 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
   // 手离开画面：清除记录（不满一个窗口的运动作废），保留角速度，让树按惯性继续转完
   const resetHandMotion = () => {
     clearSamples();
-    motion.pinch = false; // 手离开画面等同于松开，照片飞回星空
+    motion.pinch = false; pinchSince = 0; // 手离开画面等同于松开，照片飞回星空
     if (motion.active) { motion.active = false; onHandActive(false); }
   };
 
-  // 处理一帧识别结果
-  // 优先级：捏 > 食指朝上 > 张开手掌 / 握拳
-  const processFrame = (results: GestureRecognizerResult): FrameOutcome => {
+  // 处理一帧识别结果；aspect 为摄像头画面的宽高比，用于把关键点换算成各方向单位一致的坐标
+  // 捏与食指朝上互斥，先出现的一方保持到结束；两者都优先于张开手掌 / 握拳
+  const processFrame = (results: GestureRecognizerResult, aspect: number): FrameOutcome => {
     if (results.gestures.length === 0) {
       resetHandMotion();
       updatePoint(false); // 手离开画面：超过 pointExitMs 后便签飞回
@@ -131,8 +156,8 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
 
     const { categoryName: name, score } = results.gestures[0][0];
     const landmarks = results.landmarks[0] as NormalizedLandmark[] | undefined;
-    if (landmarks) motion.pinch = detectPinch(landmarks);
-    // 捏优先：捏的时候不认 Pointing_Up
+    if (landmarks) updatePinch(isPinchPose(landmarks, aspect));
+    // 捏的时候不认 Pointing_Up
     updatePoint(!motion.pinch && name === 'Pointing_Up' && score > pointScore);
 
     let outcome: FrameOutcome = { gesture: null, status: null };
