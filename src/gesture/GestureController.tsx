@@ -4,9 +4,10 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MutableRefObject, PointerEvent as ReactPointerEvent } from 'react';
 import { GestureRecognizer, DrawingUtils } from '@mediapipe/tasks-vision';
 import type { GestureRecognizerResult } from '@mediapipe/tasks-vision';
-import { GESTURE_MODEL_PATH, MEDIAPIPE_WASM_DIR } from '../config';
-import { perfEvent, perfRecognize } from '../lib/perfLog';
+import { CONFIG, GESTURE_MODEL_PATH, MEDIAPIPE_WASM_DIR } from '../config';
+import { perfCameraFrame, perfEvent, perfRecognize } from '../lib/perfLog';
 import type { HandMotion, SceneState } from '../types';
+import { absoluteNow } from './gestureWorkerProtocol';
 import type { GestureWorkerRequest, GestureWorkerResponse } from './gestureWorkerProtocol';
 import { createHandTracker } from './handTracking';
 import './cameraFrame.css';
@@ -35,6 +36,9 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
     let stream: MediaStream | null = null;
     let requestRef = 0;
     let lastVideoTime = -1;
+    let lastFrameCount = -1;
+    let counterAliveAt = -Infinity; // totalVideoFrames 最近一次增长的时间（视频元素不显示时浏览器可能不统计）
+    const COUNTER_STALE_MS = 200;
     let lastStatus = '';
     let drawing: DrawingUtils | null = null;
     let debugWasOn = false;
@@ -50,7 +54,8 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
 
     // 识别在独立线程（gestureWorker.ts）中进行，主线程只负责截取画面、发送和处理结果。
     // 同一时间只有一帧在识别：识别期间摄像头送来的新画面只记一个标记，
-    // 上一帧的结果回来后立即截取当前最新的画面发送，不排队积压旧画面
+    // 上一帧的结果回来后立即截取当前最新的画面发送，不排队积压旧画面。
+    // （试过让识别线程用 MediaStreamTrackProcessor 直接读摄像头流，测试中本应用读到第一帧后就不再出帧，没有采用）
     const worker = new Worker(new URL('./gestureWorker.ts', import.meta.url), { type: 'module' });
     const send = (msg: GestureWorkerRequest, transfer: Transferable[] = []) => worker.postMessage(msg, transfer);
     let busy = false;
@@ -61,21 +66,21 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
       if (cancelled || busy || !frameWaiting || !video || video.videoWidth === 0) return;
       busy = true;
       frameWaiting = false;
-      const timestamp = performance.now();
+      const sentAt = absoluteNow();
       // createImageBitmap 由浏览器在后台复制画面，不阻塞主线程
       createImageBitmap(video)
         .then(bitmap => {
           if (cancelled) { bitmap.close(); return; }
-          send({ type: 'frame', bitmap, timestamp }, [bitmap]);
+          send({ type: 'frame', bitmap, sentAt }, [bitmap]);
         })
         .catch(() => { busy = false; });
     };
 
-    const handleResult = (results: GestureRecognizerResult, timestamp: number, recognizeMs: number) => {
+    const handleResult = (results: GestureRecognizerResult, since: number, recognizeMs: number) => {
       const video = videoRef.current;
       if (!video) return;
-      // 延迟：从截取画面到结果回到主线程（含传输和排队），反映手势反应有多快
-      const latency = performance.now() - timestamp;
+      // 延迟：从拿到画面到结果回到主线程（含识别、传输和排队），反映手势反应有多快
+      const latency = absoluteNow() - since;
       perfRecognize(recognizeMs, latency);
       if (!firstRecognized) {
         firstRecognized = true;
@@ -105,7 +110,7 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
         startCamera();
       } else if (msg.type === 'result') {
         busy = false;
-        handleResult(msg.result, msg.timestamp, msg.recognizeMs);
+        handleResult(msg.result, msg.since, msg.recognizeMs);
         sendFrame();
       } else if (msg.type === 'error') {
         if (!ready) { fail(msg.message); return; }
@@ -131,12 +136,21 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
           setStatus("ERROR: CAMERA PERMISSION DENIED");
           return;
         }
-        const s = await navigator.mediaDevices.getUserMedia({ video: true });
+        // 帧率尽量高（摄像头不支持时自动取最接近的值，通常是 30），分辨率保持 640×480：
+        // 模型内部会先缩小画面再识别，更高的分辨率只会增加复制画面的开销
+        const { width, height, frameRate } = CONFIG.gesture.camera;
+        const s = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: frameRate } },
+        });
         if (cancelled) { s.getTracks().forEach(t => t.stop()); return; }
         stream = s;
         const track = s.getVideoTracks()[0];
         const cam = track?.getSettings();
-        perfEvent(`摄像头：已打开 ${track?.label || '未知设备'} | 分辨率 ${cam?.width ?? '?'}×${cam?.height ?? '?'} | 帧率设定 ${cam?.frameRate ?? '?'}`);
+        perfEvent(`摄像头：已打开 ${track?.label || '未知设备'} | 分辨率 ${cam?.width ?? '?'}×${cam?.height ?? '?'} | 帧率设定 ${cam?.frameRate ?? '?'}（请求 ${frameRate}）`);
+        // 3 秒后报告用哪种方式判断新画面，便于核对"摄像头 帧/秒"是否可信
+        window.setTimeout(() => {
+          if (!cancelled) perfEvent(performance.now() - counterAliveAt < COUNTER_STALE_MS ? '摄像头：按已显示帧数判断新画面' : '摄像头：浏览器没有统计视频帧数，按播放时间判断新画面（"摄像头 帧/秒"会偏高，含重复画面）');
+        }, 3000);
         if (videoRef.current) {
           videoRef.current.srcObject = s;
           videoRef.current.play().catch(() => { /* autoplay 属性会在可以播放时自动开始 */ });
@@ -177,11 +191,23 @@ export const GestureController = ({ onGesture, handMotion, onHandActive, onStatu
       if (cancelled) return;
       const video = videoRef.current;
       // 只在摄像头送来新的一帧时识别：屏幕刷新率（60~144Hz）通常高于摄像头帧率（30fps），
-      // 每次刷新都识别会把同一帧画面重复识别，白白占用 GPU
-      if (video && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
+      // 每次刷新都识别会把同一帧画面重复识别，白白占用 GPU，还会让新画面等重复的识别做完。
+      // 判断"新的一帧"优先用 totalVideoFrames（视频元素已显示的帧数，每来一帧加 1）。
+      // currentTime 对摄像头画面是随时间连续增长的，几乎每次刷新都会变，只在 totalVideoFrames 不可用时使用
+      // 帧数超过 COUNTER_STALE_MS 不变（例如浏览器不统计隐藏的视频），改回按 currentTime 判断，保证识别不会停下
+      if (video && video.videoWidth > 0) {
+        const now = performance.now();
+        const frames = video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+        const counterMoved = frames !== lastFrameCount;
+        if (counterMoved && lastFrameCount >= 0) counterAliveAt = now;
+        const isNew = now - counterAliveAt < COUNTER_STALE_MS ? counterMoved : video.currentTime !== lastVideoTime;
+        lastFrameCount = frames;
         lastVideoTime = video.currentTime;
-        frameWaiting = true;
-        sendFrame();
+        if (isNew) {
+          perfCameraFrame(); // 性能日志：统计每秒有几帧新画面
+          frameWaiting = true;
+          sendFrame();
+        }
       }
       requestRef = requestAnimationFrame(predictWebcam);
     };

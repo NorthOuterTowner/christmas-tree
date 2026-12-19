@@ -100,6 +100,14 @@ export const perfRecognize = (duration: number, latency: number) => {
   recLatencySum += latency; if (latency > recLatencyMax) recLatencyMax = latency;
 };
 
+// 摄像头送来一帧新画面（由 GestureController 调用）：统计摄像头实际每秒送来几帧。
+// 识别次数低于这个数，说明有画面因为识别没做完而被跳过
+let camFrames = 0;
+export const perfCameraFrame = () => {
+  if (!enabled) return;
+  camFrames++;
+};
+
 // ---------- 定时汇总 ----------
 let longTaskCount = 0; let longTaskMs = 0; let longTaskMax = 0;
 let windowStart = performance.now();
@@ -133,6 +141,7 @@ const report = () => {
     parts.push(`手势识别 ${(recCount / (elapsed / 1000)).toFixed(1)} 次/秒 耗时 平均 ${ms(recMsSum / recCount)} / 最长 ${ms(recMsMax)} ms`);
     parts.push(`识别延迟 平均 ${ms(recLatencySum / recCount)} / 最长 ${ms(recLatencyMax)} ms`);
   }
+  if (camFrames > 0) parts.push(`摄像头 ${(camFrames / (elapsed / 1000)).toFixed(1)} 帧/秒`);
 
   // 主线程上已测量部分的占用：场景每帧的 JS。手势识别在独立线程中，不计入；React、CSS 动画、音频解码等也不在其中
   const measured = sceneMsSum;
@@ -156,6 +165,7 @@ const report = () => {
   frames = 0; slowFrames = 0;
   sceneMsSum = 0; sceneMsMax = 0; callsSum = 0; callsMax = 0; trianglesSum = 0; pointsSum = 0;
   recCount = 0; recMsSum = 0; recMsMax = 0; recLatencySum = 0; recLatencyMax = 0;
+  camFrames = 0;
   longTaskCount = 0; longTaskMs = 0; longTaskMax = 0;
   windowStart = now;
 };

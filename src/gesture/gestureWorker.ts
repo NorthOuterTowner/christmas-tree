@@ -56,28 +56,34 @@ const init = async (wasmDir: string, modelPath: string) => {
   post({ type: 'ready', delegate, loadMs: performance.now() - start, gpuError });
 };
 
+// 识别一帧并把结果发回主线程。时间戳用本线程的 performance.now()：MediaPipe 视频模式要求逐帧递增
+let lastTimestamp = 0;
+const recognize = (image: ImageBitmap, since: number) => {
+  if (!recognizer) return;
+  try {
+    const start = performance.now();
+    const timestamp = Math.max(start, lastTimestamp + 0.001);
+    lastTimestamp = timestamp;
+    const r = recognizer.recognizeForVideo(image, timestamp);
+    const recognizeMs = performance.now() - start;
+    post({
+      type: 'result',
+      result: { gestures: r.gestures, landmarks: r.landmarks, worldLandmarks: r.worldLandmarks, handedness: r.handedness, handednesses: r.handednesses },
+      since,
+      recognizeMs,
+    });
+  } catch (err) {
+    post({ type: 'error', message: errorText(err) });
+  }
+};
+
 scope.onmessage = (event) => {
   const msg = event.data;
   if (msg.type === 'init') {
     init(msg.wasmDir, msg.modelPath).catch(err => post({ type: 'error', message: errorText(err) }));
   } else if (msg.type === 'frame') {
-    const { bitmap, timestamp } = msg;
-    if (!recognizer) { bitmap.close(); return; }
-    try {
-      const start = performance.now();
-      const r = recognizer.recognizeForVideo(bitmap, timestamp);
-      const recognizeMs = performance.now() - start;
-      post({
-        type: 'result',
-        result: { gestures: r.gestures, landmarks: r.landmarks, worldLandmarks: r.worldLandmarks, handedness: r.handedness, handednesses: r.handednesses },
-        timestamp,
-        recognizeMs,
-      });
-    } catch (err) {
-      post({ type: 'error', message: errorText(err) });
-    } finally {
-      bitmap.close();
-    }
+    recognize(msg.bitmap, msg.sentAt);
+    msg.bitmap.close();
   } else if (msg.type === 'close') {
     closed = true;
     recognizer?.close();

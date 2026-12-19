@@ -98,7 +98,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 调整拨动灵敏度、惯性、捏和食指朝上的阈值 | `src/config.ts` 的 `CONFIG.gesture`。拨动按 `motionWindowMs` 时间窗口内的掌心位移计算手速（`handTracking.ts` 的 `trackHandMotion`），手要连续出现满一个窗口才生效，位移小于 `minTravel` 不算，单帧跳变超过 `maxJump` 时重新计时 |
 | 新增或修改手势 | `src/gesture/handTracking.ts` 的 `processFrame`；需要新的共享状态时，同时修改 `src/types.ts` 的 `HandMotion` 和 `handTracking.ts` 的 `createHandMotion` |
 | 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
-| 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；模型加载和识别在识别线程 `src/gesture/gestureWorker.ts` 中进行（GPU 初始化失败时改用 CPU），同一时间只识别一帧，结果回来后再发送最新画面。识别线程是 module worker，MediaPipe 依赖的 `importScripts` 不可用，由 `preloadLoader` 预先加载运行时脚本代替；`vite.config.ts` 的 `worker.format` 需保持 `'es'`。调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
+| 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；模型加载和识别在识别线程 `src/gesture/gestureWorker.ts` 中进行（GPU 初始化失败时改用 CPU），同一时间只识别一帧，结果回来后再发送最新画面。判断摄像头是否送来新画面用 `totalVideoFrames`（`currentTime` 对摄像头画面随时间连续增长，不能用来判断），超过 200ms 不变时退回 `currentTime`。摄像头请求的分辨率和帧率在 `CONFIG.gesture.camera`。识别线程是 module worker，MediaPipe 依赖的 `importScripts` 不可用，由 `preloadLoader` 预先加载运行时脚本代替；`vite.config.ts` 的 `worker.format` 需保持 `'es'`。调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
 | 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；后期处理的抗锯齿倍数在 `CONFIG.render.multisampling`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
 | 树叶的颜色、光点、闪烁、大小、亮度 | `src/config.ts` 的 `CONFIG.foliage`；着色器在 `src/scene/Foliage.tsx` |
 | 树的轮廓（层数、每层收窄程度） | `src/config.ts` 的 `CONFIG.tree`；轮廓函数为 `src/lib/treeShape.ts` 的 `treeRadiusAt`，树叶、照片、装饰、彩灯都按它分布 |
