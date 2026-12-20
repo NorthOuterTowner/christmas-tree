@@ -1,6 +1,7 @@
 // 极光：围绕树的一圈环形光幕，只在树聚合时出现，散开时淡出。
 // 视觉模型：上缘一道清晰的亮带，光幕从亮带向下垂落、逐渐变淡，底部柔和消散；
-// 光幕上有一道道随高度弯曲、翻卷、长短不一的竖条（帘褶），整片光幕前后起伏；
+// 光幕上有一道道随高度弯曲、翻卷、长短不一、成束聚拢的竖条（帘褶），整片光幕蜿蜒起伏；
+// 三层半径、高度、图案不同的光幕前后交错，打破单层光幕的整齐感；
 // 颜色从底部青绿、中段绿、上缘黄绿到顶部局部紫红。
 // 全部在着色器中计算，每帧只更新 uTime 和 uOpacity。叠加混合、不写深度：不遮挡树，星星能透出来。
 // 亮度按亮度整体缩放到 maxBrightness 以下（低于 Bloom 阈值），不改变色相
@@ -66,7 +67,7 @@ vec2 ringAt(float u) { float a = u * 6.2831853; return vec2(cos(a), sin(a)); }
 //   高频小褶皱：相位随高度错开，同一列上下摆动不一致，形成翻卷
 //   越往上摆动越大，底部较稳
 const vertexShader = `
-uniform float uTime; uniform float uWave; uniform float uWaveSpeed;
+uniform float uTime; uniform float uWave; uniform float uWaveSpeed; uniform float uSeed;
 varying vec2 vUv;
 varying vec3 vPos;
 ${noiseGlsl}
@@ -74,7 +75,7 @@ void main() {
   vUv = uv;
   vec3 radial = normalize(vec3(position.x, 0.0, position.z));
   vec2 ring = ringAt(uv.x);
-  float t = uTime * uWaveSpeed;
+  float t = uTime * uWaveSpeed + uSeed; // uSeed：每层光幕的褶皱图案不同
   float big = snoise(vec3(ring * 1.6, t));
   float small = snoise(vec3(ring * 7.0 + uv.y * 1.5, t * 2.3));
   float sway = (big * 0.75 + small * 0.25) * uWave * (0.25 + 0.75 * uv.y);
@@ -88,27 +89,37 @@ const fragmentShader = `
 uniform float uTime; uniform float uOpacity; uniform float uIntensity; uniform float uMax;
 uniform float uFalloff; uniform float uEdge; uniform float uCurl;
 uniform float uPatchScale; uniform float uCoverage; uniform float uRayScale; uniform float uDrift;
+uniform float uWarp; uniform float uSeed;
 uniform vec3 uLow; uniform vec3 uMid; uniform vec3 uHigh; uniform vec3 uTip;
 varying vec2 vUv;
 varying vec3 vPos;
 ${noiseGlsl}
 void main() {
-  vec2 ring = ringAt(vUv.x);
-  float t = uTime * uDrift;
+  float t = uTime * uDrift + uSeed; // uSeed：每层光幕的亮段、帘褶、亮带起伏都不同
   float h = vUv.y;
+  // 横向扭曲（域扭曲）：先用低频噪声把横向位置扭一下，再计算下面的图案。
+  // 竖条因此成束聚拢、蛇形弯曲、疏密不均，不再等间距排列；扭曲量随高度和时间变化
+  float warp = snoise(vec3(ringAt(vUv.x) * 2.2, h * 1.2 + t * 0.6)) * uWarp;
+  vec2 ring = ringAt(vUv.x + warp);
 
-  // 亮段：低频噪声决定一圈中哪几段亮，随时间缓慢漂移。直接乘进强度；几乎为 0 时提前返回黑色
-  // （叠加混合下黑色不改变画面），省去后面的噪声计算，不用 discard
-  float patches = smoothstep(uCoverage, uCoverage + 0.35, snoise(vec3(ring * uPatchScale, t)) * 0.5 + 0.5);
+  // 亮段：两层噪声（大段 + 碎段）决定一圈中哪里亮，随时间缓慢漂移，边界参差不齐。
+  // 直接乘进强度；几乎为 0 时提前返回黑色（叠加混合下黑色不改变画面），省去后面的噪声计算，不用 discard
+  float patchNoise = snoise(vec3(ring * uPatchScale, t)) * 0.7 + snoise(vec3(ring * uPatchScale * 2.7, t * 1.7)) * 0.3;
+  float patches = smoothstep(uCoverage, uCoverage + 0.35, patchNoise * 0.5 + 0.5);
   if (patches < 0.002) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
 
-  // 上缘亮带的高度：随圆周轻微起伏，亮带呈波浪形，不是一条水平线
-  float topEdge = uEdge + snoise(vec3(ring * 3.0, t * 1.3)) * 0.05;
+  // 上缘亮带的高度：大起伏 + 小起伏，亮带忽高忽低、有折角，不是一条平滑的波浪线
+  float topEdge = uEdge + snoise(vec3(ring * 2.5, t * 1.3)) * 0.09 + snoise(vec3(ring * 9.0, t * 2.1)) * 0.04;
   float d = topEdge - h; // 大于 0 在亮带下方，小于 0 在亮带上方
 
-  // 帘褶：高度参与噪声相位（h * uCurl），竖条随高度弯曲、翻卷
-  float folds = snoise(vec3(ring * uRayScale + h * uCurl, t * 1.6)) * 0.5 + 0.5;
-  folds = 0.3 + 0.7 * pow(folds, 1.6);
+  // 帘褶：两种粗细的竖条叠加，高度都参与噪声相位（且方向相反），竖条随高度弯曲、交叉、翻卷；
+  // 提高对比度（pow 2.2），亮的竖条更亮、暗的更暗，形成粗细不一的光束
+  float f1 = snoise(vec3(ring * uRayScale + h * uCurl, t * 1.6));
+  float f2 = snoise(vec3(ring * uRayScale * 2.7 - h * uCurl * 1.7, t * 2.4));
+  float folds = 0.5 + 0.5 * (0.65 * f1 + 0.35 * f2);
+  folds = 0.2 + 0.8 * pow(folds, 2.2);
+  // 光束成团：更低频的噪声让一部分竖条整体更亮，亮度不均匀
+  float clump = 0.6 + 0.4 * snoise(vec3(ring * uRayScale * 0.15, t * 0.9));
   // 长短不一：另一层低频噪声改变每段帘子向下垂落的长度（衰减快慢）
   float rayLength = smoothstep(0.2, 0.8, snoise(vec3(ring * uRayScale * 0.35, t * 0.8)) * 0.5 + 0.5);
   float falloff = uFalloff * mix(1.8, 0.6, rayLength);
@@ -132,7 +143,10 @@ void main() {
   float tipMask = smoothstep(0.4, 0.8, snoise(vec3(ring * 1.2, t * 0.7)) * 0.5 + 0.5);
   color = mix(color, uTip, smoothstep(0.98, 1.15, k) * (0.35 + 0.65 * tipMask));
 
-  float intensity = (hang * folds + band * 0.8) * bottomFade * topFade * thickness * patches * uIntensity * uOpacity;
+  // 弥散光：竖条之间一层没有条纹的淡光，衰减更慢，光幕不会只剩一根根光柱
+  float diffuse = (d >= 0.0 ? exp(-d * falloff * 0.5) : hang) * 0.25;
+
+  float intensity = ((hang * folds + diffuse) * clump + band * 0.8) * bottomFade * topFade * thickness * patches * uIntensity * uOpacity;
   vec3 outColor = color * intensity;
   // 亮度限制：按亮度整体缩放，保持色相（逐通道截断会让绿色偏黄、紫色偏蓝）
   float lum = dot(outColor, vec3(0.2126, 0.7152, 0.0722));
@@ -143,51 +157,68 @@ void main() {
 export const Aurora = ({ state }: { state: SceneState }) => {
   const opacity = useRef(0);
 
-  const mesh = useMemo(() => {
+  const parts = useMemo(() => {
     const cfg = CONFIG.aurora;
-    // 无顶无底的圆柱侧面：uv.x 绕一圈 0~1，uv.y 从底部 0 到顶部 1
+    // 无顶无底的圆柱侧面：uv.x 绕一圈 0~1，uv.y 从底部 0 到顶部 1。几何体以 y = 0 为中心，
+    // 各层光幕共用，用 mesh 的缩放和位置得到不同的半径、高度
     const geometry = new THREE.CylinderGeometry(cfg.radius, cfg.radius, cfg.height, cfg.segments, 12, true);
-    geometry.translate(0, cfg.bottom + cfg.height / 2, 0);
-    const material = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 }, uOpacity: { value: 0 },
-        uWave: { value: cfg.wave }, uWaveSpeed: { value: cfg.waveSpeed },
-        uIntensity: { value: cfg.intensity }, uMax: { value: cfg.maxBrightness },
-        uFalloff: { value: cfg.falloff }, uEdge: { value: cfg.edge }, uCurl: { value: cfg.curl },
-        uPatchScale: { value: cfg.patchScale }, uCoverage: { value: cfg.coverage },
-        uRayScale: { value: cfg.rayScale }, uDrift: { value: cfg.drift },
-        uLow: { value: new THREE.Color(cfg.colors.low) },
-        uMid: { value: new THREE.Color(cfg.colors.mid) },
-        uHigh: { value: new THREE.Color(cfg.colors.high) },
-        uTip: { value: new THREE.Color(cfg.colors.tip) },
-      },
-      vertexShader,
-      fragmentShader,
-      transparent: true,
-      blending: THREE.AdditiveBlending, // 只把背后调亮，星星能从极光里透出来
-      depthWrite: false,                // 不挡住任何东西
-      depthTest: true,                  // 树会挡住极光
-      side: THREE.DoubleSide,           // 镜头在圆柱内部，看到的是内侧面
+    // 每帧变化的 uniform 由各层共用同一个对象，每帧只需更新这两个值
+    const shared = { uTime: { value: 0 }, uOpacity: { value: 0 } };
+    const totalGain = cfg.layers.reduce((s, l) => s + l.gain, 0);
+
+    const meshes = cfg.layers.map(layer => {
+      const material = new THREE.ShaderMaterial({
+        uniforms: {
+          ...shared,
+          uSeed: { value: layer.seed },
+          uWave: { value: cfg.wave }, uWaveSpeed: { value: cfg.waveSpeed }, uWarp: { value: cfg.warp },
+          uIntensity: { value: cfg.intensity * layer.gain },
+          // 亮度上限按 gain 分给各层，几层重叠处的总亮度也不超过 maxBrightness（低于 Bloom 阈值）
+          uMax: { value: cfg.maxBrightness * layer.gain / totalGain },
+          uFalloff: { value: cfg.falloff }, uEdge: { value: cfg.edge }, uCurl: { value: cfg.curl },
+          uPatchScale: { value: cfg.patchScale }, uCoverage: { value: cfg.coverage },
+          uRayScale: { value: cfg.rayScale }, uDrift: { value: cfg.drift },
+          uLow: { value: new THREE.Color(cfg.colors.low) },
+          uMid: { value: new THREE.Color(cfg.colors.mid) },
+          uHigh: { value: new THREE.Color(cfg.colors.high) },
+          uTip: { value: new THREE.Color(cfg.colors.tip) },
+        },
+        vertexShader,
+        fragmentShader,
+        transparent: true,
+        blending: THREE.AdditiveBlending, // 只把背后调亮，星星能从极光里透出来
+        depthWrite: false,                // 不挡住任何东西
+        depthTest: true,                  // 树会挡住极光
+        side: THREE.DoubleSide,           // 镜头在圆柱内部，看到的是内侧面
+      });
+      const m = new THREE.Mesh(geometry, material);
+      const height = cfg.height * layer.height;
+      m.scale.set(layer.radius, layer.height, layer.radius);
+      m.position.y = cfg.bottom + layer.bottom + height / 2;
+      m.frustumCulled = false; // 顶点在着色器中摆动，几何体自带的包围球不准确
+      m.visible = false;
+      return m;
     });
-    const m = new THREE.Mesh(geometry, material);
-    m.frustumCulled = false; // 顶点在着色器中摆动，几何体自带的包围球不准确
-    m.visible = false;
-    return m;
+    return { geometry, meshes, shared };
   }, []);
 
   useEffect(() => () => {
-    mesh.geometry.dispose();
-    (mesh.material as THREE.Material).dispose();
-  }, [mesh]);
+    parts.geometry.dispose();
+    parts.meshes.forEach(m => (m.material as THREE.Material).dispose());
+  }, [parts]);
 
   useFrame((stateObj, delta) => {
     opacity.current = MathUtils.damp(opacity.current, state === 'FORMED' ? 1 : 0, CONFIG.aurora.fadeSpeed, Math.min(delta, 0.1));
-    mesh.visible = opacity.current > 0.005; // 完全淡出后不再绘制
-    if (!mesh.visible) return;
-    const u = (mesh.material as THREE.ShaderMaterial).uniforms;
-    u.uTime.value = stateObj.clock.elapsedTime;
-    u.uOpacity.value = opacity.current;
+    const visible = opacity.current > 0.005; // 完全淡出后不再绘制
+    for (const m of parts.meshes) m.visible = visible;
+    if (!visible) return;
+    parts.shared.uTime.value = stateObj.clock.elapsedTime;
+    parts.shared.uOpacity.value = opacity.current;
   });
 
-  return <primitive object={mesh} />;
+  return (
+    <>
+      {parts.meshes.map((m, i) => <primitive key={i} object={m} />)}
+    </>
+  );
 };

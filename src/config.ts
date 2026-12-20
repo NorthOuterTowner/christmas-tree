@@ -94,7 +94,7 @@ export const CONFIG = {
     segments: 256,           // 绕一圈的分段数，越多褶皱越平滑
     // 底青绿 → 中绿 → 黄绿（上缘亮带）→ 顶部局部紫红
     colors: { low: '#0affc8', mid: '#3dff8a', high: '#c8ff5a', tip: '#7a2cff' },
-    intensity: 0.4,          // 整体强度：约 0.2 为若隐若现，0.6 为明显的光带
+    intensity: 0.45,         // 整体强度：约 0.2 为若隐若现，0.6 为明显的光带
     maxBrightness: 0.7,      // 亮度上限（按亮度整体缩放，不改变色相），需低于 Bloom 阈值 0.8，否则会被光晕放大成一片光雾
     falloff: 2.2,            // 从上缘亮带向下衰减的速度，越大光幕垂得越短
     curl: 2.2,               // 竖直光线随高度弯曲、翻卷的程度，0 为笔直的竖条
@@ -102,8 +102,17 @@ export const CONFIG = {
     patchScale: 1.3,         // 亮段的大小，越大段数越多、每段越短
     rayScale: 30,            // 竖直光线的密度
     drift: 0.04,             // 亮段漂移、光线变化的速度
-    wave: 4,                 // 褶皱前后摆动的幅度
-    waveSpeed: 0.08,         // 褶皱摆动的速度
+    wave: 18,                // 光幕前后弯折的幅度（世界坐标）：越大光幕越蜿蜒，从侧面看能看出蛇形
+    waveSpeed: 0.08,         // 弯折变化的速度
+    warp: 0.015,             // 横向扭曲（绕一圈为 1）：竖条成束、蛇形弯曲、疏密不均，0 为整齐排列
+    // 多层光幕：几层半径、高度、图案都不同的光幕叠在一起，前后交错，打破单层光幕的整齐感。
+    // radius / height 为相对上面 radius、height 的倍数，bottom 为相对 bottom 的偏移，seed 让各层图案不同。
+    // gain 为各层的亮度比例；每层的亮度上限按 gain 分配 maxBrightness，几层重叠处总亮度也不超过 maxBrightness
+    layers: [
+      { radius: 1, height: 1, bottom: 0, gain: 1, seed: 0 },
+      { radius: 0.88, height: 0.85, bottom: 7, gain: 0.6, seed: 17.3 },
+      { radius: 1.12, height: 1.15, bottom: -5, gain: 0.45, seed: 41.7 },
+    ],
     fadeSpeed: 0.8           // 出现 / 消失的速度，比雪（1.2）略慢
   },
   tree: {
