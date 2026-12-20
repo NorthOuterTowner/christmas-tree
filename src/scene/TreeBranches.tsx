@@ -19,7 +19,6 @@ const smoothstep = (a: number, b: number, x: number) => {
 };
 // 粒子聚合进度（缓动后）在 DISSOLVE_RANGE 之间时枝条溶解 / 长出：粒子离开枝条时枝条消失，粒子到位时枝条长满
 const DISSOLVE_RANGE: [number, number] = [0.35, 0.9];
-const WARMUP_FRAMES = 3; // 初始为散开状态，枝条不可见；先画几帧让着色器编译好，首次聚合时不卡顿
 
 const dissolveGlsl = `
 uniform float uDissolve; uniform float uDissolveScale; uniform float uTipFirst;
@@ -68,7 +67,6 @@ const addDissolve = (material: THREE.MeshStandardMaterial, uniforms: DissolveUni
 
 export const TreeBranches = ({ state }: { state: SceneState }) => {
   const progress = useRef(0);
-  const frames = useRef(0);
 
   const parts = useMemo(() => {
     const b = CONFIG.branches;
@@ -116,8 +114,8 @@ export const TreeBranches = ({ state }: { state: SceneState }) => {
     progress.current = MathUtils.damp(progress.current, state === 'FORMED' ? 1 : 0, CONFIG.foliage.morphSpeed, delta);
     const dissolve = 1 - smoothstep(DISSOLVE_RANGE[0], DISSOLVE_RANGE[1], cubicInOut(progress.current));
     parts.uniforms.uDissolve.value = dissolve;
-    if (frames.current < WARMUP_FRAMES) frames.current++;
-    const visible = dissolve < 0.999 || frames.current < WARMUP_FRAMES; // 完全溶解后不再绘制
+    // 完全溶解后不再绘制。着色器已在 SceneWarmup 中预编译，首次聚合重新显示时不会卡顿
+    const visible = dissolve < 0.999;
     parts.mesh.visible = visible;
     parts.trunk.visible = visible;
   });

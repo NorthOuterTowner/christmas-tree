@@ -4,7 +4,7 @@ import type { MutableRefObject } from 'react';
 import { OrbitControls, Environment, PerspectiveCamera, Stars, Sparkles } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import { CONFIG, ENVIRONMENT_HDR, MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from '../config';
-import { usePhotos } from '../hooks/usePhotos';
+import type { LoadedPhotos } from '../hooks/usePhotos';
 import type { HandMotion, SceneState } from '../types';
 import { Aurora } from './Aurora';
 import { ChristmasElements } from './ChristmasElements';
@@ -21,12 +21,12 @@ type Props = {
   sceneState: SceneState;
   handMotion: MutableRefObject<HandMotion>;
   handActive: boolean; // 检测到手时暂停自动旋转
+  photos: LoadedPhotos; // 由 App 提前加载；照片缺失时为空，不影响其余场景
 };
 
-export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
+export const Experience = ({ sceneState, handMotion, handActive, photos }: Props) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
-  const photos = usePhotos(); // 照片缺失时为空，不影响其余场景
   useGestureCamera(controlsRef, handMotion);
 
   return (

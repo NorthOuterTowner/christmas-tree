@@ -16,12 +16,14 @@ import { createHandMotion } from './gesture/handTracking';
 import { useAmbience } from './hooks/useAmbience';
 import { useAudioUnlock } from './hooks/useAudioUnlock';
 import { useLetter } from './hooks/useLetter';
+import { usePhotos } from './hooks/usePhotos';
 import { usePerfEvent } from './hooks/usePerfEvent';
 import { CONFIG } from './config';
 import { perfContext } from './lib/perfLog';
 import { Experience } from './scene/Experience';
 import { PerfMonitor } from './scene/PerfMonitor';
 import { SceneReady } from './scene/SceneReady';
+import { SceneWarmup } from './scene/SceneWarmup';
 import type { HandMotion, SceneState } from './types';
 import { AiStatus, DebugButton, ScrollShortcuts } from './ui/Hud';
 import { Fireworks } from './ui/Fireworks';
@@ -40,15 +42,28 @@ export default function GrandTreeApp() {
   const letter = useLetter();
 
   // 分阶段启动，参数见 CONFIG.startup：
-  //   1. 只显示卷轴信，背景放烟花（CONFIG.fireworks.durationMs），等烟花放完、卷轴展开完成
-  //   2. 烟花淡出，同时挂载 3D 场景，画布先保持透明，渲染满若干帧（着色器编译完）后淡入
+  //   1. 只显示卷轴信，背景放烟花（CONFIG.fireworks.durationMs），等烟花放完、卷轴展开完成；
+  //      卷轴展开完成后开始在后台加载照片
+  //   2. 烟花淡出，同时挂载 3D 场景（照片已加载好）。先预热（SceneWarmup：后台编译着色器、逐帧上传纹理），
+  //      期间不渲染；预热完成后开始渲染，画布先保持透明，渲染满若干帧后淡入
   //   3. 场景淡入后再加载手势识别模型
   // 没有信时不放烟花，直接从第 2 步开始
   const [letterSettled, setLetterSettled] = useState(false);
   const [fireworksDone, setFireworksDone] = useState(false);
+  const [sceneWarm, setSceneWarm] = useState(false);
   const [sceneVisible, setSceneVisible] = useState(false);
   const [gestureStarted, setGestureStarted] = useState(false);
-  const sceneStarted = letter === null || (letterSettled && fireworksDone);
+  const photosEnabled = letter === null || letterSettled;
+  const photos = usePhotos(photosEnabled);
+  // 保险：照片迟迟加载不完时，最多等 CONFIG.startup.photoWaitMs 就先创建场景
+  const [photoWaitOver, setPhotoWaitOver] = useState(false);
+  useEffect(() => {
+    if (!photosEnabled) return;
+    const t = window.setTimeout(() => setPhotoWaitOver(true), CONFIG.startup.photoWaitMs);
+    return () => window.clearTimeout(t);
+  }, [photosEnabled]);
+  const sceneStarted = (letter === null || (letterSettled && fireworksDone)) && (photos.ready || photoWaitOver);
+  const onSceneWarm = useCallback(() => setSceneWarm(true), []);
   const onLetterSettled = useCallback(() => setLetterSettled(true), []);
   const onFireworksDone = useCallback(() => setFireworksDone(true), []);
   const onSceneReady = useCallback(() => setSceneVisible(true), []);
@@ -90,7 +105,7 @@ export default function GrandTreeApp() {
   usePerfEvent(letter === undefined ? null : letter ? '启动：卷轴信已读取，开始展开卷轴和播放烟花' : '启动：没有卷轴信，跳过烟花');
   usePerfEvent(letterSettled ? '启动：卷轴展开完成' : null);
   usePerfEvent(fireworksDone ? '启动：烟花结束' : null);
-  usePerfEvent(sceneStarted ? '启动：开始创建 3D 场景' : null);
+  usePerfEvent(sceneStarted ? `启动：开始创建 3D 场景${photos.ready ? '' : '（照片还没加载完，先创建场景）'}` : null);
   usePerfEvent(sceneVisible ? `启动：3D 场景已渲染 ${CONFIG.startup.sceneReadyFrames} 帧，开始淡入` : null);
   usePerfEvent(gestureStarted ? '启动：开始加载手势识别' : null);
   usePerfEvent(`树：${sceneState === 'FORMED' ? '聚合' : '散开'}`);
@@ -108,8 +123,9 @@ export default function GrandTreeApp() {
         }}
       >
         {sceneStarted && (
-          <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows>
-            <Experience sceneState={sceneState} handMotion={handMotion} handActive={handActive} />
+          <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows frameloop={sceneWarm ? 'always' : 'never'}>
+            <Experience sceneState={sceneState} handMotion={handMotion} handActive={handActive} photos={photos} />
+            {!sceneWarm && <SceneWarmup onDone={onSceneWarm} />}
             <SceneReady frames={CONFIG.startup.sceneReadyFrames} onReady={onSceneReady} />
             {CONFIG.perf.enabled && <PerfMonitor />}
           </Canvas>

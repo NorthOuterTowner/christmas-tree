@@ -43,6 +43,7 @@ src/
 │  ├─ FairyLights.tsx          彩灯
 │  ├─ TopStar.tsx              树顶五角星，可贴 top 照片
 │  ├─ MessageCard.tsx          便签 / 语音条；"食指朝上"手势触发
+│  ├─ SceneWarmup.tsx          场景预热：开始渲染前后台编译全部着色器、逐帧上传纹理
 │  ├─ SceneReady.tsx           场景渲染满若干帧后通知 App 淡入画布
 │  ├─ PerfMonitor.tsx          性能日志的 3D 部分：渲染器信息、逐帧的帧间隔、JS 耗时、绘制命令数
 │  ├─ Aurora.tsx               极光：围绕树的环形光幕，只在树聚合时出现
@@ -54,7 +55,7 @@ src/
 │  ├─ gestureWorkerProtocol.ts 主线程与识别线程之间的消息格式
 │  └─ handTracking.ts          手势规则：捏、食指朝上、拨动、张开/握拳
 ├─ hooks/
-│  ├─ usePhotos.ts             按清单加载照片，失败的跳过
+│  ├─ usePhotos.ts             按清单加载照片（后台线程解码），失败的跳过；由 App 在卷轴展开后调用
 │  ├─ useLetter.ts             启动时读取卷轴信内容
 │  ├─ useLetterPages.ts        在隐藏容器中测量内容块高度，计算卷轴信的自动分页
 │  ├─ useAmbience.ts           烟花结束后启动背景音，暴风雪音量跟随树的状态
@@ -113,7 +114,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 照片的数量、大照片比例、亮度 | `src/config.ts` 的 `CONFIG.counts.ornaments`、`CONFIG.photos` |
 | 拍立得卡片的尺寸、留白（照片区域按照片宽高比生成） | `src/config.ts` 的 `CONFIG.photos.card`；生成逻辑为 `src/scene/PhotoOrnaments.tsx` 的 `createCardGeometry` |
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
-| 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts` |
+| 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts`。照片用 `ImageBitmapLoader` 在后台线程解码（解码时已翻转，纹理的 `flipY` 必须为 `false`），由 `App.tsx` 在卷轴展开完成后开始加载，经 `Experience` 的 `photos` 属性传入场景 |
 | 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts`。雪在跟随镜头的方框内循环，不固定在树周围 |
 | 极光的位置、颜色、强度、飘动 | `src/config.ts` 的 `CONFIG.aurora`；着色器在 `src/scene/Aurora.tsx`。`radius` 需大于 `OrbitControls` 的 `maxDistance`、小于星空半径；`maxBrightness` 需低于 Bloom 的 `luminanceThreshold`（0.8），否则会被光晕放大 |
 | 星空、树周围的银色闪光点 | `src/config.ts` 的 `CONFIG.stars`、`CONFIG.sparkles`。星空球壳的半径需大于 `Experience.tsx` 中 `OrbitControls` 的 `maxDistance`，否则镜头拉远后画面边缘变黑 |
@@ -131,7 +132,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |
 | 开场烟花（数量、颜色、时长、位置范围） | `src/config.ts` 的 `CONFIG.fireworks`；随机编排在 `src/lib/fireworks.ts`，绘制在 `src/ui/Fireworks.tsx` 与 `src/ui/fireworks.css`。动画同样只能改 `transform` / `opacity` |
 | 开场烟花音效（文件、开始时间、重复遍数） | `CONFIG.fireworks.sounds`，音频在 `public/sound-effect/`；按时间轴播放的逻辑在 `src/lib/fireworkSound.ts`。桌面端能在启动时自动出声，依赖 `src-tauri/tauri.conf.json` 中 `additionalBrowserArgs` 的 `--autoplay-policy=no-user-gesture-required`，修改该项时要保留前面默认的 `--disable-features=...` |
-| 启动顺序（先卷轴和烟花、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景稳定的判定在 `src/scene/SceneReady.tsx`。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
+| 启动顺序（先卷轴和烟花、后场景、再手势） | `src/App.tsx`，参数在 `CONFIG.startup`；场景挂载后先由 `src/scene/SceneWarmup.tsx` 预热（期间 `Canvas` 的 `frameloop` 为 `'never'`，不渲染），之后由 `src/scene/SceneReady.tsx` 判定场景稳定再淡入。预热会临时把隐藏的物体设为可见以编译它们的着色器，新增初始隐藏的物体不需要额外处理；后挂载的物体（例如照片超时后才到）不在预热范围内。卷轴的动画只能改 `transform` / `opacity`，不要改用 `clip-path`、`height` 等需要主线程逐帧计算的属性 |
 | 性能日志（事件、帧率、耗时、CPU） | 汇总与输出在 `src/lib/perfLog.ts`，参数在 `CONFIG.perf`（默认只在开发模式开启）；逐帧统计在 `src/scene/PerfMonitor.tsx`；开发模式写文件和读取系统 CPU 利用率在 `vite.config.ts` 的 perf-log 插件，日志在项目根目录 `perf-logs/`。新增事件调用 `perfEvent`（组件中用 `usePerfEvent`），逐帧调用的函数不要创建对象 |
 | 桌面窗口尺寸、应用名、安装包设置 | `src-tauri/tauri.conf.json` |
 | 打包流程 | `package-scripts/package.ps1`；参数有 `-SkipInstall`、`-CompressPhotos`、`-Quality`、`-CompressOnly`。同目录的每个 .bat 对应一种参数组合，新增参数组合时加一个 .bat，并同步 `README.md` 的打包一节 |
