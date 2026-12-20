@@ -20,6 +20,7 @@
         "minHeight": 600,
         "center": true,
         "resizable": true,
+        "zoomHotkeysEnabled": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],

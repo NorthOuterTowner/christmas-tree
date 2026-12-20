@@ -17,6 +17,7 @@ import { useAmbience } from './hooks/useAmbience';
 import { useAudioUnlock } from './hooks/useAudioUnlock';
 import { useLetter } from './hooks/useLetter';
 import { usePhotos } from './hooks/usePhotos';
+import { usePreventPageZoom } from './hooks/usePreventPageZoom';
 import { usePerfEvent } from './hooks/usePerfEvent';
 import { CONFIG } from './config';
 import { perfContext } from './lib/perfLog';
@@ -38,6 +39,7 @@ export default function GrandTreeApp() {
   const [aiStatus, setAiStatus] = useState("INITIALIZING...");
   const [debugMode, setDebugMode] = useState(false);
   useAudioUnlock();
+  usePreventPageZoom(); // 桌面端只缩放 3D 场景，不缩放整个页面
   // 读取中为 undefined；public/letter.json 不存在或没有正文时为 null，不显示卷轴信
   const letter = useLetter();
 
