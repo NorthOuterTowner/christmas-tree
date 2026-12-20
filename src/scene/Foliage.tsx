@@ -1,4 +1,4 @@
-// 树叶粒子：散开时分布在球体内，成为绿色星云；聚合时飞回树上，与枝条（TreeBranches.tsx）一起构成冷杉。
+// 树叶粒子：散开时从树上各自沿离开树干的方向向外飞散，成为绿色星云；聚合时飞回树上，与枝条（TreeBranches.tsx）一起构成冷杉。
 // 聚合后分三组：枝尖嫩芽（落在枝尖）、金色光点（落在枝叶间）、内部粒子（藏在枝条里，被枝条挡住）。
 // 每个粒子有自己的颜色、大小和明暗起伏；粒子画成中心亮、边缘柔和的光点，叠加混合后呈现柔和的辉光
 import { useMemo, useRef } from 'react';
@@ -6,7 +6,6 @@ import { useFrame, extend } from '@react-three/fiber';
 import { shaderMaterial } from '@react-three/drei';
 import * as THREE from 'three';
 import { MathUtils } from 'three';
-import * as random from 'maath/random';
 import { CONFIG } from '../config';
 import { sampleOnBranch } from '../lib/treeBranches';
 import { getTreeVolumePosition, pick } from '../lib/treeShape';
@@ -57,11 +56,9 @@ export const Foliage = ({ state }: { state: SceneState }) => {
     const positions = new Float32Array(count * 3); const targetPositions = new Float32Array(count * 3);
     const randoms = new Float32Array(count); const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count); const twinkles = new Float32Array(count); const glows = new Float32Array(count);
-    const spherePoints = random.inSphere(new Float32Array(count * 3), { radius: 25 }) as Float32Array;
     const target = new THREE.Vector3();
 
     for (let i = 0; i < count; i++) {
-      positions[i*3] = spherePoints[i*3]; positions[i*3+1] = spherePoints[i*3+1]; positions[i*3+2] = spherePoints[i*3+2];
       randoms[i] = Math.random();
 
       const roll = Math.random();
@@ -80,6 +77,18 @@ export const Foliage = ({ state }: { state: SceneState }) => {
         color.copy(pick(palette)).lerp(tip, shell * shell * f.tipMix); sizes[i] = 1; twinkles[i] = f.twinkle; glows[i] = f.innerGlow;
       }
       targetPositions[i*3] = target.x; targetPositions[i*3+1] = target.y; targetPositions[i*3+2] = target.z;
+
+      // 星云中的位置：从树上的位置沿离开树干的方向向外推出一段，再加随机偏移。
+      // 散开时每个粒子都从树上直线向外飞，形成"向外飘散"的感觉，而不是飞向随机的方向、穿过树身
+      const [burstMin, burstMax] = f.burst;
+      let rx = target.x; let rz = target.z;
+      const r = Math.hypot(rx, rz);
+      if (r < 1e-3) { const a = Math.random() * Math.PI * 2; rx = Math.cos(a); rz = Math.sin(a); } else { rx /= r; rz /= r; }
+      const push = burstMin + Math.random() * (burstMax - burstMin);
+      const j = f.burstJitter;
+      positions[i*3] = target.x + rx * push + (Math.random() - 0.5) * 2 * j;
+      positions[i*3+1] = target.y + push * f.burstRise + (Math.random() - 0.5) * 2 * j;
+      positions[i*3+2] = target.z + rz * push + (Math.random() - 0.5) * 2 * j;
       colors[i*3] = color.r; colors[i*3+1] = color.g; colors[i*3+2] = color.b;
     }
     return { positions, targetPositions, randoms, colors, sizes, twinkles, glows };

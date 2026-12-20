@@ -50,7 +50,7 @@ export const CONFIG = {
     candyColors: ['#FF0000', '#FFFFFF']
   },
   counts: {
-    foliage: 15000,
+    foliage: 9000,    // 树叶粒子数量：聚合时多数藏在枝条里，散开时全部成为星云，过多时星云过于浓密
     ornaments: 100,   // 拍立得照片数量（100 张约覆盖树表面的一半，过多会遮住树叶和装饰）
     elements: 200,    // 圣诞元素数量
     lights: 400       // 彩灯数量
@@ -122,9 +122,14 @@ export const CONFIG = {
     size: 60,                // 粒子基础大小
     brightness: 1.0,         // 整体亮度
     morphSpeed: 1.0,         // 聚合 / 散开的速度；枝条有自己更慢的速度（branches.dissolveSpeed）
-    // 星云（散开状态）：粒子距离镜头 35~85，原来的大小只有 1~3 像素，几乎看不见；飞出去时放大、调亮
-    chaosSize: 2.5,          // 星云中粒子相对在树上时放大的倍数
-    chaosGlow: 0.45,         // 星云中粒子的亮度
+    // 星云（散开状态）
+    chaosSize: 1.3,          // 星云中粒子相对在树上时放大的倍数
+    chaosGlow: 0.3,          // 星云中粒子的亮度
+    // 散开时每个粒子从树上的位置沿离开树干的方向向外推出 burst 范围内的距离，再加 burstJitter 范围的随机偏移，
+    // 并随推出距离略微上升（burstRise）。星云因此是围绕树向外散开的一团，粒子不会穿过树身飞向对面
+    burst: [6, 20] as [number, number],
+    burstJitter: 5,
+    burstRise: 0.15,
     // 聚合时粒子分三组（散开时全部成为绿色星云，亮度相同）：
     //   枝尖嫩芽：落在枝条末端附近，淡淡发亮；金色光点：落在枝叶间；其余：藏在枝条内部，被枝条挡住
     tipRatio: 0.35,          // 枝尖嫩芽粒子的比例
@@ -135,11 +140,11 @@ export const CONFIG = {
   branches: {
     // 冷杉枝条（见 scene/TreeBranches.tsx、lib/treeBranches.ts、lib/branchGeometry.ts）。
     // 一根枝条 = 三片带针叶贴图的面片，截面呈星形；枝尖落在 CONFIG.tree 的轮廓上，照片、彩灯、装饰的位置不变
-    count: 700,              // 主枝数量
-    fillCount: 400,          // 填空的短枝数量，枝尖在轮廓内侧，避免从侧面看穿树
+    count: 600,              // 主枝数量
+    fillCount: 250,          // 填空的短枝数量，枝尖在轮廓内侧，避免从侧面看穿树
     fillReach: [0.55, 0.85] as [number, number], // 短枝枝尖所在半径相对轮廓的比例
     fillShade: 0.6,          // 短枝的亮度（在树的内层，偏暗）
-    halfWidth: 0.17,         // 枝条半宽（相对枝条长度）
+    halfWidth: 0.155,        // 枝条半宽（相对枝条长度）
     cardTilt: 0.95,          // 两片斜面片相对水平面片的夹角（弧度）
     pitchTop: -0.35,         // 树顶附近枝条的俯角（弧度，负值为向上翘）
     pitchBottom: 0.45,       // 树底附近枝条的俯角，越往下越下垂
@@ -155,11 +160,12 @@ export const CONFIG = {
     alphaTest: 0.4,          // 针叶贴图透明度低于该值的像素不画
     // 散开：枝条向外飘散，同时从枝尖开始一块块碎成光点消失；聚合时反过来飘回、长出
     dissolveSpeed: 0.7,      // 枝条的进度变化速度，比树叶粒子（foliage.morphSpeed）慢，越小越慢
-    // 以下两个区间都按"离开树的程度"计（0 在树上，1 完全散开，已含缓动）。飘散先开始，溶解后开始，
-    // 枝条先明显向外飘开，飘到半路才碎成光点；区间越宽，过程越长
-    driftRange: [0, 0.85] as [number, number],
-    dissolveRange: [0.3, 0.95] as [number, number],
-    drift: 14,               // 完全散开时枝条向外飘出的距离（树的底层半径为 9）
+    // 以下两个区间都按"离开树的程度"计（0 在树上，1 完全散开，已含缓动），区间越宽，过程越长。
+    // 枝条只轻微向外松开、随即碎成光点；向外飞散的感觉主要由树叶粒子提供（foliage.burst）。
+    // 枝条飘得太远、太久才碎时，整棵树会先膨胀成一个奇怪的大块
+    driftRange: [0, 0.7] as [number, number],
+    dissolveRange: [0.05, 0.75] as [number, number],
+    drift: 3,                // 完全散开时枝条向外飘出的距离（树的底层半径为 9）
     dissolveTipFirst: 0.45,  // 枝尖先消失的程度（0 为完全随机，1 为严格从枝尖到枝根）
     dissolveScale: 1.6,      // 溶解斑块的大小，越大斑块越小
     // 溶解时的淡绿光（亮度低于 Bloom 阈值）：width 为正在消失的边缘的宽度，glowMix 为剩下的枝条最终变成这种光的程度
