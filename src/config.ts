@@ -263,7 +263,7 @@ export const CONFIG = {
     // 性能日志（见 src/lib/perfLog.ts）：记录启动和交互事件，并每隔 intervalMs 汇总一次帧率、耗时等。
     // 输出到浏览器控制台；开发模式下同时写入项目根目录的 perf-logs/，并附带系统 CPU 利用率。
     // 默认只在开发模式（npm run dev / npm run tauri:dev）开启，打包后的应用不记录
-    enabled: import.meta.env.DEV,
+    enabled: import.meta.env.DEV, // false
     intervalMs: 2000,        // 每隔多久汇总一次统计
     longFrameMs: 50          // 两帧间隔超过此值记为"慢帧"（60Hz 屏幕正常约 16.7ms）
   },
