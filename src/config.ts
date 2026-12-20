@@ -84,6 +84,24 @@ export const CONFIG = {
     // 雪花：六角形贴图，数量少、个头大、下落慢，边飘边转
     flakes: { count: 400, size: 500, maxSize: 64, fallSpeed: 1.2, sway: 1.5, spin: 0.8 }
   },
+  aurora: {
+    // 极光：围绕树的一圈环形光幕，只在树聚合时出现（见 scene/Aurora.tsx）。坐标为世界坐标，树顶约在 y = 5
+    radius: 160,             // 光幕所在圆的半径：需大于 OrbitControls 的 maxDistance（120），小于星空半径（CONFIG.stars.radius）
+    bottom: 16,              // 光幕底部的高度，高于树顶，默认视角下出现在树的上方
+    height: 70,              // 光幕的高度
+    segments: 256,           // 绕一圈的分段数，越多褶皱越平滑
+    colors: { low: '#2EE6C5', mid: '#5B6CFF', high: '#B07CFF' }, // 下边缘青绿 → 中段蓝紫 → 顶部淡紫
+    intensity: 0.4,          // 整体强度：约 0.2 为若隐若现，0.6 为明显的光带
+    maxBrightness: 0.7,      // 亮度上限，需低于 Bloom 阈值 0.8，否则会被光晕放大成一片光雾
+    falloff: 3,              // 从下边缘往上变淡的速度，越大光幕越矮
+    coverage: 0.5,           // 亮段的稀疏程度（0~1），越大亮的部分越少；0.5 时一圈大约有 2~3 段
+    patchScale: 1.3,         // 亮段的大小，越大段数越多、每段越短
+    rayScale: 30,            // 竖直光线的密度
+    drift: 0.04,             // 亮段漂移、光线变化的速度
+    wave: 4,                 // 褶皱前后摆动的幅度
+    waveSpeed: 0.08,         // 褶皱摆动的速度
+    fadeSpeed: 0.8           // 出现 / 消失的速度，比雪（1.2）略慢
+  },
   tree: {
     height: 22, radius: 9,   // 树体尺寸（底部半径）
     // 分层轮廓：每层底部最宽、向上收窄，形成一层层枝叶的外形。树叶、照片、装饰、彩灯都沿这个轮廓分布

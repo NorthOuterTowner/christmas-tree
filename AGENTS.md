@@ -44,6 +44,7 @@ src/
 │  ├─ MessageCard.tsx          便签 / 语音条；"食指朝上"手势触发
 │  ├─ SceneReady.tsx           场景渲染满若干帧后通知 App 淡入画布
 │  ├─ PerfMonitor.tsx          性能日志的 3D 部分：渲染器信息、逐帧的帧间隔、JS 耗时、绘制命令数
+│  ├─ Aurora.tsx               极光：围绕树的环形光幕，只在树聚合时出现
 │  ├─ Snowfall.tsx             下雪（雪粒 + 雪花），只在树聚合时出现，围绕镜头循环
 │  └─ useGestureCamera.ts      根据手势角速度旋转相机（惯性、俯仰限位）
 ├─ gesture/
@@ -110,6 +111,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
 | 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts` |
 | 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts`。雪在跟随镜头的方框内循环，不固定在树周围 |
+| 极光的位置、颜色、强度、飘动 | `src/config.ts` 的 `CONFIG.aurora`；着色器在 `src/scene/Aurora.tsx`。`radius` 需大于 `OrbitControls` 的 `maxDistance`、小于星空半径；`maxBrightness` 需低于 Bloom 的 `luminanceThreshold`（0.8），否则会被光晕放大 |
 | 星空、树周围的银色闪光点 | `src/config.ts` 的 `CONFIG.stars`、`CONFIG.sparkles`。星空球壳的半径需大于 `Experience.tsx` 中 `OrbitControls` 的 `maxDistance`，否则镜头拉远后画面边缘变黑 |
 | 便签和语音条的外观 | `src/lib/messageCanvas.ts` |
 | 便签和语音条的飞入飞出、播放逻辑 | `src/scene/MessageCard.tsx`，展示参数在 `CONFIG.messages` |

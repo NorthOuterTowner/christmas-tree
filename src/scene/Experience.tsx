@@ -6,6 +6,7 @@ import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import { CONFIG, ENVIRONMENT_HDR, MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from '../config';
 import { usePhotos } from '../hooks/usePhotos';
 import type { HandMotion, SceneState } from '../types';
+import { Aurora } from './Aurora';
 import { ChristmasElements } from './ChristmasElements';
 import { FairyLights } from './FairyLights';
 import { Foliage } from './Foliage';
@@ -52,8 +53,9 @@ export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
         <Sparkles count={CONFIG.sparkles.count} scale={CONFIG.sparkles.scale} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
       </group>
 
-      {/* 下雪、便签 / 语音条使用世界坐标，不放进树的偏移组 */}
+      {/* 下雪、极光、便签 / 语音条使用世界坐标，不放进树的偏移组 */}
       <Snowfall state={sceneState} />
+      <Aurora state={sceneState} />
       <MessageCard handMotion={handMotion} />
 
       <EffectComposer multisampling={CONFIG.render.multisampling}>
