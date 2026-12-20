@@ -87,13 +87,17 @@ export const CONFIG = {
   aurora: {
     // 极光：围绕树的一圈环形光幕，只在树聚合时出现（见 scene/Aurora.tsx）。坐标为世界坐标，树顶约在 y = 5
     radius: 160,             // 光幕所在圆的半径：需大于 OrbitControls 的 maxDistance（120），小于星空半径（CONFIG.stars.radius）
-    bottom: 16,              // 光幕底部的高度，高于树顶，默认视角下出现在树的上方
-    height: 70,              // 光幕的高度
+    // 光幕上亮下垂：上缘亮带在 bottom + height × edge 处（约 y = 50，默认视角下位于画面上部），向下垂落渐隐
+    bottom: 8,               // 光幕底部的高度，底部柔和消散，看不到硬边
+    height: 56,              // 光幕的高度
+    edge: 0.75,              // 上缘亮带在光幕中的高度比例（0 底部，1 顶部），亮带以上快速柔化
     segments: 256,           // 绕一圈的分段数，越多褶皱越平滑
-    colors: { low: '#2EE6C5', mid: '#5B6CFF', high: '#B07CFF' }, // 下边缘青绿 → 中段蓝紫 → 顶部淡紫
+    // 底青绿 → 中绿 → 黄绿（上缘亮带）→ 顶部局部紫红
+    colors: { low: '#0affc8', mid: '#3dff8a', high: '#c8ff5a', tip: '#7a2cff' },
     intensity: 0.4,          // 整体强度：约 0.2 为若隐若现，0.6 为明显的光带
-    maxBrightness: 0.7,      // 亮度上限，需低于 Bloom 阈值 0.8，否则会被光晕放大成一片光雾
-    falloff: 3,              // 从下边缘往上变淡的速度，越大光幕越矮
+    maxBrightness: 0.7,      // 亮度上限（按亮度整体缩放，不改变色相），需低于 Bloom 阈值 0.8，否则会被光晕放大成一片光雾
+    falloff: 2.2,            // 从上缘亮带向下衰减的速度，越大光幕垂得越短
+    curl: 2.2,               // 竖直光线随高度弯曲、翻卷的程度，0 为笔直的竖条
     coverage: 0.5,           // 亮段的稀疏程度（0~1），越大亮的部分越少；0.5 时一圈大约有 2~3 段
     patchScale: 1.3,         // 亮段的大小，越大段数越多、每段越短
     rayScale: 30,            // 竖直光线的密度
