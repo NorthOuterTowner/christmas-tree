@@ -13,8 +13,11 @@ import { getTreeVolumePosition, pick } from '../lib/treeShape';
 import type { SceneState } from '../types';
 
 const FoliageMaterial = shaderMaterial(
-  { uTime: 0, uProgress: 0, uSize: CONFIG.foliage.size, uBrightness: CONFIG.foliage.brightness },
-  `uniform float uTime; uniform float uProgress; uniform float uSize;
+  {
+    uTime: 0, uProgress: 0, uSize: CONFIG.foliage.size, uBrightness: CONFIG.foliage.brightness,
+    uChaosSize: CONFIG.foliage.chaosSize, uChaosGlow: CONFIG.foliage.chaosGlow,
+  },
+  `uniform float uTime; uniform float uProgress; uniform float uSize; uniform float uChaosSize; uniform float uChaosGlow;
   attribute vec3 aTargetPos; attribute float aRandom; attribute vec3 aColor; attribute float aSize; attribute float aTwinkle; attribute float aGlow;
   varying vec3 vColor;
   float cubicInOut(float t) { return t < 0.5 ? 4.0 * t * t * t : 0.5 * pow(2.0 * t - 2.0, 3.0) + 1.0; }
@@ -23,11 +26,13 @@ const FoliageMaterial = shaderMaterial(
     float t = cubicInOut(uProgress);
     vec3 finalPos = mix(position, aTargetPos + noise, t);
     vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
-    gl_PointSize = (uSize * aSize * (1.0 + aRandom)) / -mvPosition.z;
+    // 大小：在树上时为各组自己的大小（枝尖嫩芽较小）；飞出去、成为星云时放大 uChaosSize 倍，远处也能看清
+    float sizeFactor = mix(uChaosSize * max(aSize, 1.0), aSize, t);
+    gl_PointSize = (uSize * sizeFactor * (1.0 + aRandom)) / -mvPosition.z;
     gl_Position = projectionMatrix * mvPosition;
     // 明暗起伏：每个粒子的频率和相位不同；散开时为星云的亮度，聚合后变为各组自己的亮度（aGlow）
     float twinkle = 1.0 + aTwinkle * sin(uTime * (2.0 + aRandom * 3.0) + aRandom * 6.2831);
-    vColor = aColor * twinkle * mix(0.3, aGlow, t);
+    vColor = aColor * twinkle * mix(uChaosGlow, aGlow, t);
   }`,
   `uniform float uBrightness; varying vec3 vColor;
   void main() {

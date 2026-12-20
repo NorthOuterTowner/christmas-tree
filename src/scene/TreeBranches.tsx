@@ -31,7 +31,7 @@ float dNoise(vec3 x) {
 }`;
 
 type DissolveUniforms = {
-  uDissolve: { value: number }; uTime: { value: number }; uDrift: { value: number };
+  uDissolve: { value: number }; uTime: { value: number }; uDriftAmount: { value: number };
   uDissolveScale: { value: number }; uTipFirst: { value: number };
   uEdgeColor: { value: THREE.Color }; uEdgeWidth: { value: number }; uGlowMix: { value: number };
 };
@@ -44,7 +44,7 @@ const addDissolve = (material: THREE.MeshStandardMaterial, uniforms: DissolveUni
       .replace('#include <common>', `#include <common>
 attribute float aAlong;
 varying vec3 vDissolvePos; varying float vAlong;
-uniform float uDissolve; uniform float uDrift; uniform float uTime;
+uniform float uDriftAmount; uniform float uTime;
 ${noiseGlsl}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
   vAlong = aAlong;
@@ -58,8 +58,9 @@ ${noiseGlsl}`)
   #ifdef USE_INSTANCING
     mvPosition = instanceMatrix * mvPosition;
   #endif
-  // 散开时向外飘散：沿离开树干的方向、略向上，越靠近枝尖飘得越远，并随时间轻轻打转
-  float driftAmount = uDrift * uDissolve * uDissolve;
+  // 散开时向外飘散：沿离开树干的方向、略向上，越靠近枝尖飘得越远，并随时间轻轻打转。
+  // uDriftAmount 为当前飘出的距离，先于溶解开始，枝条先明显飘开、再在半路化成光点
+  float driftAmount = uDriftAmount;
   float dn = dNoise(vDissolvePos * 0.7);
   vec3 radial = normalize(vec3(mvPosition.x, 0.0, mvPosition.z) + vec3(1e-4, 0.0, 0.0));
   vec3 swirl = vec3(sin(uTime * 0.9 + dn * 6.2831), cos(uTime * 0.7 + dn * 6.2831), sin(uTime * 0.8 + dn * 12.566));
@@ -94,7 +95,7 @@ export const TreeBranches = ({ state }: { state: SceneState }) => {
     const b = CONFIG.branches;
     const edge = new THREE.Color(b.dissolveEdge.color).multiplyScalar(b.dissolveEdge.intensity);
     const uniforms: DissolveUniforms = {
-      uDissolve: { value: 1 }, uTime: { value: 0 }, uDrift: { value: b.drift },
+      uDissolve: { value: 1 }, uTime: { value: 0 }, uDriftAmount: { value: b.drift },
       uDissolveScale: { value: b.dissolveScale }, uTipFirst: { value: b.dissolveTipFirst },
       uEdgeColor: { value: edge }, uEdgeWidth: { value: b.dissolveEdge.width }, uGlowMix: { value: b.dissolveEdge.glowMix },
     };
@@ -126,8 +127,12 @@ export const TreeBranches = ({ state }: { state: SceneState }) => {
     // 枝条有自己的进度，比树叶粒子（CONFIG.foliage.morphSpeed）慢：散开时粒子先飞出，枝条在后面慢慢飘散、化成光；
     // 聚合时粒子先到，枝条随后长出
     progress.current = MathUtils.damp(progress.current, state === 'FORMED' ? 1 : 0, b.dissolveSpeed, delta);
-    const dissolve = 1 - smoothstep(b.dissolveRange[0], b.dissolveRange[1], cubicInOut(progress.current));
+    // leave：离开树的程度（0 在树上，1 完全散开）。飘散先开始，溶解随后开始：
+    // 散开时枝条先向外飘，飘到半路才碎成光点；聚合时先在外面长出，再飘回树上
+    const leave = 1 - cubicInOut(progress.current);
+    const dissolve = smoothstep(b.dissolveRange[0], b.dissolveRange[1], leave);
     parts.uniforms.uDissolve.value = dissolve;
+    parts.uniforms.uDriftAmount.value = b.drift * smoothstep(b.driftRange[0], b.driftRange[1], leave);
     parts.uniforms.uTime.value = stateObj.clock.elapsedTime;
     // 完全溶解后不再绘制。着色器已在 SceneWarmup 中预编译，首次聚合重新显示时不会卡顿
     parts.mesh.visible = dissolve < 0.999;
