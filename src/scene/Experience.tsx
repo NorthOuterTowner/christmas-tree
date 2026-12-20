@@ -12,6 +12,7 @@ import { FairyLights } from './FairyLights';
 import { Foliage } from './Foliage';
 import { MessageCard } from './MessageCard';
 import { PhotoOrnaments } from './PhotoOrnaments';
+import { PresentPiles } from './PresentPiles';
 import { Snowfall } from './Snowfall';
 import { TopStar } from './TopStar';
 import { TreeBranches } from './TreeBranches';
@@ -45,6 +46,7 @@ export const Experience = ({ sceneState, handMotion, handActive, photos }: Props
 
       <group position={[0, -6, 0]}>
         <TreeBranches state={sceneState} />
+        <PresentPiles state={sceneState} />
         <Foliage state={sceneState} />
         <Suspense fallback={null}>
           {photos.body.length > 0 && <PhotoOrnaments state={sceneState} handMotion={handMotion} textures={photos.body} />}

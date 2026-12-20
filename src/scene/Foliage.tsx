@@ -84,7 +84,6 @@ export const Foliage = ({ state }: { state: SceneState }) => {
     if (materialRef.current) {
       materialRef.current.uTime = rootState.clock.elapsedTime;
       const targetProgress = state === 'FORMED' ? 1 : 0;
-      // 枝条（TreeBranches.tsx）的溶解用同样的方式和速度，两者同步
       materialRef.current.uProgress = MathUtils.damp(materialRef.current.uProgress, targetProgress, CONFIG.foliage.morphSpeed, delta);
     }
   });

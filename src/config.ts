@@ -121,7 +121,7 @@ export const CONFIG = {
     shellBias: 0.35,         // 半径采样指数：0.5 为体积内均匀，越小越集中在树表面（树心的粒子看不见）
     size: 60,                // 粒子基础大小
     brightness: 1.0,         // 整体亮度
-    morphSpeed: 1.5,         // 聚合 / 散开的速度；枝条的溶解与长出用同一速度，与粒子同步
+    morphSpeed: 1.5,         // 聚合 / 散开的速度；枝条有自己更慢的速度（branches.dissolveSpeed）
     // 聚合时粒子分三组（散开时全部成为绿色星云，亮度相同）：
     //   枝尖嫩芽：落在枝条末端附近，淡淡发亮；金色光点：落在枝叶间；其余：藏在枝条内部，被枝条挡住
     tipRatio: 0.35,          // 枝尖嫩芽粒子的比例
@@ -150,11 +150,46 @@ export const CONFIG = {
     lightFacing: 0.2,        // 朝向 / 背向主光源时的明暗差
     brightness: 1.8,         // 整体亮度（自发光强度）。夜景中枝条主要靠自发光显示，场景的点光源只添加高光
     alphaTest: 0.4,          // 针叶贴图透明度低于该值的像素不画
-    // 溶解：散开时枝条从枝尖开始一块块消失，聚合时反过来长出
+    // 散开：枝条向外飘散，同时从枝尖开始一块块碎成光点消失；聚合时反过来飘回、长出
+    dissolveSpeed: 0.7,      // 枝条的进度变化速度，比树叶粒子（foliage.morphSpeed）慢，越小越慢
+    dissolveRange: [0.1, 0.95] as [number, number], // 进度（缓动后）在这个区间内溶解，区间越宽过程越长
+    drift: 6,                // 完全散开时枝条向外飘出的距离
     dissolveTipFirst: 0.45,  // 枝尖先消失的程度（0 为完全随机，1 为严格从枝尖到枝根）
     dissolveScale: 1.6,      // 溶解斑块的大小，越大斑块越小
-    dissolveEdge: { color: '#7CFFB2', intensity: 0.6, width: 0.06 }, // 正在溶解的边缘发出的淡绿光（亮度低于 Bloom 阈值）
-    trunk: { color: '#4A3426', topRadius: 0.25, bottomRadius: 0.8, below: 2.5, height: 15, brightness: 0.35 } // 树干：露出树底 below，其余藏在枝条里
+    // 溶解时的淡绿光（亮度低于 Bloom 阈值）：width 为正在消失的边缘的宽度，glowMix 为剩下的枝条最终变成这种光的程度
+    dissolveEdge: { color: '#7CFFB2', intensity: 0.6, width: 0.1, glowMix: 0.6 }
+  },
+  presents: {
+    // 树底的礼物堆（见 scene/PresentPiles.tsx），位置固定不随机。坐标为树的局部坐标，树底在 y = -11，底层半径 9。
+    // 每堆的 x、z 为这一堆的中心；每个礼物盒的 dx、dz 相对堆中心，size 为宽、高、深，yaw 为朝向（弧度），
+    // color 为 CONFIG.colors.giftColors 的下标；on 为垫在下面的礼物盒在这一堆中的序号，不填则放在地上
+    floorY: -11.1,
+    piles: [
+      { x: 6.0, z: 8.6, boxes: [   // 右前方：4 个，两层
+        { dx: 0, dz: 0, size: [2.2, 1.6, 2.0], yaw: 0.2, color: 0 },
+        { dx: 0.2, dz: -0.1, size: [1.4, 1.0, 1.4], yaw: 0.7, color: 1, on: 0 },
+        { dx: 1.9, dz: 0.6, size: [1.2, 1.2, 1.2], yaw: -0.3, color: 2 },
+        { dx: -1.5, dz: 1.0, size: [0.8, 0.7, 0.9], yaw: 0.5, color: 3 },
+      ] },
+      { x: -6.7, z: 8.0, boxes: [  // 左前方：6 个，两层
+        { dx: 0, dz: 0, size: [1.8, 1.8, 1.8], yaw: -0.4, color: 3 },
+        { dx: 0.1, dz: 0, size: [1.0, 0.9, 1.1], yaw: 0.3, color: 0, on: 0 },
+        { dx: 1.8, dz: 1.0, size: [2.4, 1.2, 1.6], yaw: 0.15, color: 1 },
+        { dx: 2.0, dz: 1.1, size: [1.1, 0.8, 1.0], yaw: -0.6, color: 2, on: 2 },
+        { dx: -1.4, dz: 1.2, size: [0.9, 0.9, 0.9], yaw: 0.8, color: 0 },
+        { dx: -0.6, dz: 1.9, size: [0.7, 0.6, 0.7], yaw: 0.2, color: 1 },
+      ] },
+      { x: 9.9, z: -3.6, boxes: [  // 右后方：2 个，一层
+        { dx: 0, dz: 0, size: [1.6, 1.3, 1.6], yaw: 0.6, color: 2 },
+        { dx: -1.5, dz: 0.6, size: [1.0, 1.4, 1.0], yaw: -0.2, color: 1 },
+      ] },
+      { x: -5.3, z: -9.1, boxes: [ // 左后方：3 个，两层
+        { dx: 0, dz: 0, size: [2.0, 1.4, 2.0], yaw: -0.2, color: 1 },
+        { dx: -0.1, dz: 0.1, size: [1.2, 1.0, 1.2], yaw: 0.5, color: 0, on: 0 },
+        { dx: 1.9, dz: -0.3, size: [1.3, 1.1, 1.0], yaw: 0.9, color: 3 },
+      ] },
+    ] as { x: number; z: number; boxes: { dx: number; dz: number; size: [number, number, number]; yaw: number; color: number; on?: number }[] }[],
+    flySpeed: 1.2            // 散开时飞向空中、聚合时落回原位的速度
   },
   photos: {
     // 挂在树上的拍立得照片

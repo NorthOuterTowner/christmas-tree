@@ -105,11 +105,3 @@ export const createNeedleTexture = () => {
   texture.anisotropy = 8;
   return texture;
 };
-
-// 树干：上细下粗的圆柱，以原点为中心、沿 Y 轴。aAlong 统一为 0.5（溶解时不分先后，只按噪声）
-export const createTrunkGeometry = (topRadius: number, bottomRadius: number, height: number) => {
-  const geometry = new THREE.CylinderGeometry(topRadius, bottomRadius, height, 12, 1);
-  const count = geometry.getAttribute('position').count;
-  geometry.setAttribute('aAlong', new THREE.Float32BufferAttribute(new Float32Array(count).fill(0.5), 1));
-  return geometry;
-};

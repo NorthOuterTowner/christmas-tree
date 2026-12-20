@@ -172,8 +172,8 @@ export const createHandTracker = (motion: HandMotion, onHandActive: (active: boo
     const vy = overTravel(y - sampleY[first]) / span;
     // 摄像头原始画面未镜像：用户手向左拨 → 原始 x 增大 → 相机向右绕行 → 树向左转
     motion.velAz = drive(motion.velAz, vx * rotateGain);
-    // 用户手向上拨 → y 减小 → 极角减小 → 视角抬高
-    motion.velPolar = drive(motion.velPolar, vy * tiltGain);
+    // 与左右拨动一致，画面跟着手走：用户手向上拨 → y 减小 → 极角增大 → 相机降低、仰视 → 树和星空在画面中向上移
+    motion.velPolar = drive(motion.velPolar, -vy * tiltGain);
   };
 
   // 手离开画面：清除记录（不满一个窗口的运动作废），保留角速度，让树按惯性继续转完
