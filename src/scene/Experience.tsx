@@ -14,6 +14,7 @@ import { MessageCard } from './MessageCard';
 import { PhotoOrnaments } from './PhotoOrnaments';
 import { Snowfall } from './Snowfall';
 import { TopStar } from './TopStar';
+import { TreeBranches } from './TreeBranches';
 import { useGestureCamera } from './useGestureCamera';
 
 type Props = {
@@ -43,6 +44,7 @@ export const Experience = ({ sceneState, handMotion, handActive }: Props) => {
       <pointLight position={[0, -20, 10]} intensity={30} color="#ffffff" />
 
       <group position={[0, -6, 0]}>
+        <TreeBranches state={sceneState} />
         <Foliage state={sceneState} />
         <Suspense fallback={null}>
           {photos.body.length > 0 && <PhotoOrnaments state={sceneState} handMotion={handMotion} textures={photos.body} />}

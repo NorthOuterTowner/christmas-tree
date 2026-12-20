@@ -36,7 +36,8 @@ src/
 ├─ types.ts                    共享类型：SceneState、HandMotion
 ├─ scene/                      3D 场景（均在 <Canvas> 内运行）
 │  ├─ Experience.tsx           组合相机、灯光、环境贴图、后期处理和下列各部分
-│  ├─ Foliage.tsx              树叶粒子及其着色器
+│  ├─ TreeBranches.tsx         冷杉枝条和树干（合并绘制），散开时溶解消失
+│  ├─ Foliage.tsx              树叶粒子及其着色器：聚合时为枝尖嫩芽和金色光点，散开时为绿色星云
 │  ├─ PhotoOrnaments.tsx       拍立得照片；"捏"手势让一张照片飞到面前
 │  ├─ ChristmasElements.tsx    礼物盒、彩球、糖果棒
 │  ├─ FairyLights.tsx          彩灯
@@ -67,6 +68,8 @@ src/
 │  ├─ userSettings.ts          用户设置的读取与保存（桌面端 AppData / 开发模式项目文件 / localStorage）
 │  ├─ settingsYaml.ts          用户设置文件（YAML）的解析与生成
 │  ├─ sounds.ts                背景音（暴风雪、圣诞音乐）与卷轴的羊皮纸音效
+│  ├─ treeBranches.ts          枝条排布（随机生成一次并缓存，枝条和树叶粒子共用）、在枝条上取点
+│  ├─ branchGeometry.ts        枝条、树干的几何体，针叶贴图
 │  ├─ treeShape.ts             树的分层轮廓、树体 / 树表面（按体积 / 面积均匀）/ 散开位置的随机采样
 │  ├─ instancedMaterial.ts     合并绘制（InstancedMesh）的工具：创建实例网格、让自发光乘上实例颜色
 │  ├─ ornamentGeometry.ts      礼物盒、彩球、糖果棒的程序化造型和条纹贴图
@@ -101,7 +104,8 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
 | 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；模型加载和识别在识别线程 `src/gesture/gestureWorker.ts` 中进行（GPU 初始化失败时改用 CPU），同一时间只识别一帧，结果回来后再发送最新画面。判断摄像头是否送来新画面用 `totalVideoFrames`（`currentTime` 对摄像头画面随时间连续增长，不能用来判断），超过 200ms 不变时退回 `currentTime`。摄像头请求的分辨率和帧率在 `CONFIG.gesture.camera`。识别线程是 module worker，MediaPipe 依赖的 `importScripts` 不可用，由 `preloadLoader` 预先加载运行时脚本代替；`vite.config.ts` 的 `worker.format` 需保持 `'es'`。调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
 | 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；后期处理的抗锯齿倍数在 `CONFIG.render.multisampling`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
-| 树叶的颜色、光点、闪烁、大小、亮度 | `src/config.ts` 的 `CONFIG.foliage`；着色器在 `src/scene/Foliage.tsx` |
+| 树叶粒子（星云、枝尖嫩芽、金色光点）的颜色、闪烁、大小、亮度 | `src/config.ts` 的 `CONFIG.foliage`；着色器在 `src/scene/Foliage.tsx` |
+| 冷杉枝条的数量、下垂、颜色、亮度、溶解，树干 | `src/config.ts` 的 `CONFIG.branches`；排布在 `src/lib/treeBranches.ts`，造型和针叶贴图在 `src/lib/branchGeometry.ts`，材质和溶解着色器在 `src/scene/TreeBranches.tsx`。枝条的溶解进度与 `Foliage.tsx` 的 `uProgress` 用同一个 `CONFIG.foliage.morphSpeed` 和同样的缓动，修改其中一处时两处要一致 |
 | 树的轮廓（层数、每层收窄程度） | `src/config.ts` 的 `CONFIG.tree`；轮廓函数为 `src/lib/treeShape.ts` 的 `treeRadiusAt`，树叶、照片、装饰、彩灯都按它分布 |
 | 装饰的造型（丝带、挂扣、弯钩、条纹） | `src/lib/ornamentGeometry.ts` |
 | 装饰的材质、挂放姿态、翻滚 | `src/scene/ChristmasElements.tsx`，挂放速度在 `CONFIG.decorations`。装饰和彩灯（`FairyLights.tsx`）都用 InstancedMesh 合并绘制：每种部件一个实例网格，颜色用 `setColorAt` 设置，材质为白色并经 `lib/instancedMaterial.ts` 的 `tintEmissiveByInstanceColor` 让自发光乘上实例颜色；用了该函数的材质，其网格必须设置实例颜色，否则着色器编译失败。每帧的位置和朝向写入实例矩阵后要设 `instanceMatrix.needsUpdate`。彩灯的闪烁在着色器中计算 |

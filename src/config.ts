@@ -120,7 +120,41 @@ export const CONFIG = {
     glintTwinkle: 0.8,       // 金色光点的闪烁幅度
     shellBias: 0.35,         // 半径采样指数：0.5 为体积内均匀，越小越集中在树表面（树心的粒子看不见）
     size: 60,                // 粒子基础大小
-    brightness: 1.0          // 整体亮度
+    brightness: 1.0,         // 整体亮度
+    morphSpeed: 1.5,         // 聚合 / 散开的速度；枝条的溶解与长出用同一速度，与粒子同步
+    // 聚合时粒子分三组（散开时全部成为绿色星云，亮度相同）：
+    //   枝尖嫩芽：落在枝条末端附近，淡淡发亮；金色光点：落在枝叶间；其余：藏在枝条内部，被枝条挡住
+    tipRatio: 0.35,          // 枝尖嫩芽粒子的比例
+    tipSize: 0.6,            // 枝尖嫩芽粒子相对普通粒子的大小
+    tipGlow: 0.6,            // 聚合时枝尖嫩芽的亮度
+    innerGlow: 0.12          // 聚合时内部粒子的亮度（偶尔露出枝条外时不显得像光雾）
+  },
+  branches: {
+    // 冷杉枝条（见 scene/TreeBranches.tsx、lib/treeBranches.ts、lib/branchGeometry.ts）。
+    // 一根枝条 = 三片带针叶贴图的面片，截面呈星形；枝尖落在 CONFIG.tree 的轮廓上，照片、彩灯、装饰的位置不变
+    count: 700,              // 主枝数量
+    fillCount: 400,          // 填空的短枝数量，枝尖在轮廓内侧，避免从侧面看穿树
+    fillReach: [0.55, 0.85] as [number, number], // 短枝枝尖所在半径相对轮廓的比例
+    fillShade: 0.6,          // 短枝的亮度（在树的内层，偏暗）
+    halfWidth: 0.17,         // 枝条半宽（相对枝条长度）
+    cardTilt: 0.95,          // 两片斜面片相对水平面片的夹角（弧度）
+    pitchTop: -0.35,         // 树顶附近枝条的俯角（弧度，负值为向上翘）
+    pitchBottom: 0.45,       // 树底附近枝条的俯角，越往下越下垂
+    pitchJitter: 0.12,       // 俯角的随机偏差
+    roll: 0.3,               // 枝条绕自身轴的随机扭转
+    palette: ['#2C6B4F', '#2F7355', '#265F47', '#357A5C'], // 深蓝绿色的冷杉，随机选取
+    baseShade: 0.3,          // 枝根的明暗（枝条从枝根到枝尖由暗变亮）
+    tipTint: '#D9F2C4',      // 枝尖的颜色倾向：浅黄绿色嫩芽
+    heightShade: [0.8, 1.05] as [number, number], // 树底 / 树顶的明暗，上方受光多
+    lightDir: [1, 1] as [number, number], // 主光源的水平方向（Experience.tsx 中暖光在 [30, 30, 30]），朝向它的枝条更亮
+    lightFacing: 0.2,        // 朝向 / 背向主光源时的明暗差
+    brightness: 1.8,         // 整体亮度（自发光强度）。夜景中枝条主要靠自发光显示，场景的点光源只添加高光
+    alphaTest: 0.4,          // 针叶贴图透明度低于该值的像素不画
+    // 溶解：散开时枝条从枝尖开始一块块消失，聚合时反过来长出
+    dissolveTipFirst: 0.45,  // 枝尖先消失的程度（0 为完全随机，1 为严格从枝尖到枝根）
+    dissolveScale: 1.6,      // 溶解斑块的大小，越大斑块越小
+    dissolveEdge: { color: '#7CFFB2', intensity: 0.6, width: 0.06 }, // 正在溶解的边缘发出的淡绿光（亮度低于 Bloom 阈值）
+    trunk: { color: '#4A3426', topRadius: 0.25, bottomRadius: 0.8, below: 2.5, height: 15, brightness: 0.35 } // 树干：露出树底 below，其余藏在枝条里
   },
   photos: {
     // 挂在树上的拍立得照片
