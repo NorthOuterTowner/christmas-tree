@@ -117,7 +117,9 @@ void main() {
   // 提高对比度（pow 2.2），亮的竖条更亮、暗的更暗，形成粗细不一的光束
   float f1 = snoise(vec3(ring * uRayScale + h * uCurl, t * 1.6));
   float f2 = snoise(vec3(ring * uRayScale * 2.7 - h * uCurl * 1.7, t * 2.4));
-  float folds = 0.5 + 0.5 * (0.65 * f1 + 0.35 * f2);
+  // 先限制在 0~1：simplex 噪声偶尔略超出 ±1，folds 会变成很小的负数，而 pow 的底数为负时结果未定义，
+  // 多数显卡返回 NaN。NaN 像素在屏幕上是纯黑，经过 Bloom 的多级模糊还会扩散成大块黑斑
+  float folds = clamp(0.5 + 0.5 * (0.65 * f1 + 0.35 * f2), 0.0, 1.0);
   folds = 0.2 + 0.8 * pow(folds, 2.2);
   // 光束成团：更低频的噪声让一部分竖条整体更亮，亮度不均匀
   float clump = 0.6 + 0.4 * snoise(vec3(ring * uRayScale * 0.15, t * 0.9));

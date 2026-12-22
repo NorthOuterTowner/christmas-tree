@@ -2,7 +2,7 @@
 import { Suspense, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { OrbitControls, Environment, PerspectiveCamera, Stars, Sparkles } from '@react-three/drei';
-import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
+import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { CONFIG, ENVIRONMENT_HDR, MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from '../config';
 import type { LoadedPhotos } from '../hooks/usePhotos';
 import type { HandMotion, SceneState } from '../types';
@@ -67,8 +67,7 @@ export const Experience = ({ sceneState, handMotion, handActive, photos }: Props
 
       <EffectComposer multisampling={CONFIG.render.multisampling}>
         <Bloom luminanceThreshold={0.8} luminanceSmoothing={0.1} intensity={1.5} radius={0.5} mipmapBlur />
-        {/* 暗角：darkness 过高会把画面四周压成纯黑 */}
-        <Vignette eskil={false} offset={0.1} darkness={0.8} />
+        {/* 不使用暗角（Vignette）：夜空背景很暗，暗角会把画面边缘压成纯黑的色块 */}
       </EffectComposer>
     </>
   );

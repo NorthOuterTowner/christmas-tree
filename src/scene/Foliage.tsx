@@ -19,7 +19,8 @@ const FoliageMaterial = shaderMaterial(
   `uniform float uTime; uniform float uProgress; uniform float uSize; uniform float uChaosSize; uniform float uChaosGlow;
   attribute vec3 aTargetPos; attribute float aRandom; attribute vec3 aColor; attribute float aSize; attribute float aTwinkle; attribute float aGlow;
   varying vec3 vColor;
-  float cubicInOut(float t) { return t < 0.5 ? 4.0 * t * t * t : 0.5 * pow(2.0 * t - 2.0, 3.0) + 1.0; }
+  // 后半段的底数 2t - 2 为负数，GLSL 的 pow 对负底数结果未定义（部分显卡返回 NaN），改用连乘
+  float cubicInOut(float t) { float u = 2.0 * t - 2.0; return t < 0.5 ? 4.0 * t * t * t : 0.5 * u * u * u + 1.0; }
   void main() {
     vec3 noise = vec3(sin(uTime * 1.5 + position.x), cos(uTime + position.y), sin(uTime * 1.5 + position.z)) * 0.15;
     float t = cubicInOut(uProgress);
