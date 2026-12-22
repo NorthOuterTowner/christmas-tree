@@ -63,7 +63,7 @@ export const CONFIG = {
   stars: {
     // 星空：分布在半径 radius ~ radius + depth 的球壳上。
     // radius 需明显大于相机最远距离（Experience.tsx 中 OrbitControls 的 maxDistance = 120），
-    // 否则镜头拉远后会进入球壳内部，画面边缘的星星变得稀疏
+    // 否则镜头拉远后会进入球壳内部，画面边缘的星星变得稀疏；radius + depth 需小于夜空的半径（sky.radius）
     radius: 200,
     depth: 100,
     count: 5000,
@@ -84,6 +84,17 @@ export const CONFIG = {
     // 雪花：六角形贴图，数量少、个头大、下落慢，边飘边转
     flakes: { count: 400, size: 500, maxSize: 64, fallSpeed: 1.2, sway: 1.5, spin: 0.8 }
   },
+  sky: {
+    // 夜空背景（见 scene/NightSky.tsx）：包住整个场景的大球，地平线深蓝、天顶近黑。
+    // 背景原来是带绿的纯黑 #000300，极光、树都是绿色时整个画面只剩一种绿调，显得阴森；深蓝的夜空让绿色有了衬底。
+    // 颜色都很暗，远低于 Bloom 阈值
+    radius: 500,             // 需大于星空的外层半径（stars.radius + stars.depth = 300），星星画在夜空之前
+    zenith: '#02040d',       // 天顶：接近黑色的深蓝，也是画布的背景色
+    horizon: '#0b1a3c',      // 地平线：深蓝，越往上越暗
+    nadir: '#010309',        // 地平线以下：压暗，看不到明显的分界
+    glowHeight: 0.55,        // 地平线光晕的高度（0~1，1 为一直亮到天顶）
+    dither: 0.0012           // 抖动幅度，打散暗渐变的色带；过大会看到颗粒
+  },
   aurora: {
     // 极光：围绕树的一圈环形光幕，只在树聚合时出现（见 scene/Aurora.tsx）。坐标为世界坐标，树顶约在 y = 5
     radius: 160,             // 光幕所在圆的半径：需大于 OrbitControls 的 maxDistance（120），小于星空半径（CONFIG.stars.radius）
@@ -92,9 +103,10 @@ export const CONFIG = {
     height: 56,              // 光幕的高度
     edge: 0.75,              // 上缘亮带在光幕中的高度比例（0 底部，1 顶部），亮带以上快速柔化
     segments: 256,           // 绕一圈的分段数，越多褶皱越平滑
-    // 底部青绿 → 中段绿 → 上缘亮带淡薄荷绿 → 亮带以上局部淡紫。
-    // 真实极光以 557.7nm 的绿光为主，最亮处偏白；黄绿色和深紫色放在一起会显得像荧光、发阴森，不要用
-    colors: { low: '#22c9a8', mid: '#3be38a', high: '#b4f7d0', tip: '#b07cff' },
+    // 光束：底部蓝 → 中段青绿 → 上缘亮带淡青白 → 亮带以上局部淡紫；haze 为光束之间弥散光的颜色。
+    // 纯绿色浮在漆黑的背景上像夜视仪或荧光，显得阴森；绿色偏向青色、周围衬一层蓝色光晕，更接近真实极光照片。
+    // 黄绿色和深紫色放在一起也会显得像荧光，不要用
+    colors: { low: '#3a86e0', mid: '#2fd6b0', high: '#c6fbec', tip: '#b07cff', haze: '#2e5fd6' },
     tipAmount: 0.45,         // 淡紫出现的程度（0~1），0 为没有紫色
     saturation: 0.85,        // 饱和度（1 为原色），略低于 1 让绿色柔和、不刺眼
     maxChannel: 0.75,        // 单个颜色通道的上限，防止紫色、蓝色比绿色更浓更刺眼

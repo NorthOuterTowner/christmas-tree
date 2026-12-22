@@ -11,6 +11,7 @@ import { ChristmasElements } from './ChristmasElements';
 import { FairyLights } from './FairyLights';
 import { Foliage } from './Foliage';
 import { MessageCard } from './MessageCard';
+import { NightSky } from './NightSky';
 import { PhotoOrnaments } from './PhotoOrnaments';
 import { PresentPiles } from './PresentPiles';
 import { Snowfall } from './Snowfall';
@@ -35,7 +36,9 @@ export const Experience = ({ sceneState, handMotion, handActive, photos }: Props
       <PerspectiveCamera makeDefault position={[0, 8, 60]} fov={45} />
       <OrbitControls ref={controlsRef} enablePan={false} enableZoom={true} minDistance={30} maxDistance={120} autoRotate={!handActive && sceneState === 'FORMED'} autoRotateSpeed={0.3} minPolarAngle={MIN_POLAR_ANGLE} maxPolarAngle={MAX_POLAR_ANGLE} />
 
-      <color attach="background" args={['#000300']} />
+      <color attach="background" args={[CONFIG.sky.zenith]} />
+      {/* 夜空渐变底色：在星星、极光之下 */}
+      <NightSky />
       <Stars radius={CONFIG.stars.radius} depth={CONFIG.stars.depth} count={CONFIG.stars.count} factor={CONFIG.stars.factor} saturation={0} fade speed={1} />
       <Environment files={ENVIRONMENT_HDR} background={false} />
 
