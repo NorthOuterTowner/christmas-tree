@@ -50,13 +50,14 @@ varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 // 光弧用噪声场的等值线生成：等值线天然弯曲、绵延、曲折，经过域扭曲后还会大幅弯折、卷曲。
-// 光弧的宽度按平面上的距离计算（|n - 等值| / |∇n|），而不是按噪声值的差：
-// 按噪声值的差计算时，噪声的值大多集中在等值附近，光弧会盖住大半个天空；
-// 按平面距离计算后，光弧的宽度固定，多少由噪声的频率（arcScale，决定等值线之间的间距）和暗区比例（coverage）决定
+// 光弧的宽度按噪声值的差计算：噪声平缓的地方光弧宽而散（弥散的光），陡的地方窄而亮，形态自然。
+// 极光的多少由明暗分区控制（coverage）：大尺度的低频噪声把一部分天空完全压暗，其余天空的光弧保持原样；
+// 次一级光弧的亮度（secondary）也会影响多少。
+// （试过按平面距离计算宽度，光弧宽度处处相同，看起来像一道道冰墙，没有采用）
 const mapFragment = `
 uniform float uTime; uniform float uSpeed; uniform float uRaySpeed;
-uniform float uArcScale; uniform float uArcStretch; uniform float uWarp; uniform float uWarpScale;
-uniform float uWidth; uniform float uSecondary; uniform float uRayScale; uniform float uCoverage;
+uniform float uArcScale; uniform float uArcStretch; uniform float uWarp; uniform float uWidth;
+uniform float uSecondary; uniform float uRayScale; uniform float uCoverage;
 varying vec2 vUv;
 ${mappingGlsl}
 ${noiseGlsl}
@@ -66,30 +67,24 @@ void main() {
   // 光弧大致沿东西方向（x）延伸：x 方向压缩后，噪声的等值线在 x 方向拉长
   vec2 a = vec2(p.x * uArcStretch, p.y);
   // 域扭曲：用两组低频噪声把坐标扭一下，光弧因此大幅弯折、卷曲，像真实极光的褶皱和涡旋
-  vec2 w = vec2(fbm(a * uWarpScale + vec2(t * 0.3, 0.0)), fbm(a * uWarpScale + vec2(5.2, 1.3) - t * 0.2));
+  vec2 w = vec2(fbm(a * 0.5 + vec2(t * 0.3, 0.0)), fbm(a * 0.5 + vec2(5.2, 1.3) - t * 0.2));
   vec2 b = a + (w - 0.5) * uWarp;
+  // 光弧：噪声场的等值线。主光弧在 0.5，次一级的光弧在 0.4（亮度为 uSecondary、更窄）
   float n = fbm(b * uArcScale + vec2(0.0, t * 0.15));
-  // 噪声在平面上的梯度：分布图逐像素渲染，用相邻像素之差（dFdx / dFdy）除以相邻像素在平面上的距离
-  float texelToPlane = 0.5 * (length(dFdx(p)) + length(dFdy(p)));
-  float grad = max(length(vec2(dFdx(n), dFdy(n))) / max(texelToPlane, 1e-6), 1e-4);
-  // 到等值线的平面距离：主光弧在 0.5，次一级的光弧在 0.62（出现得少、更暗）
-  float d1 = abs(n - 0.5) / grad;
-  float d2 = abs(n - 0.62) / grad;
-  // 宽度沿光弧变化：有的地方宽而散，有的地方窄而亮
-  float width = uWidth * (0.6 + 0.8 * vnoise(b * 0.8 + t));
-  float arcs = exp(-(d1 * d1) / (width * width)) + uSecondary * exp(-(d2 * d2) / (width * width * 0.6));
-  // 竖直光线：平面上的细噪声，随时间移动、闪动。光幕很薄，沿光幕看过去亮度起伏，
+  float d1 = abs(n - 0.5); float d2 = abs(n - 0.4);
+  float arcs = exp(-(d1 * d1) / (uWidth * uWidth)) + uSecondary * exp(-(d2 * d2) / (uWidth * uWidth * 0.64));
+  // 竖直光线：沿光弧方向（x）变化的细噪声，并随时间沿光弧移动、闪动。
   // 同一水平位置在各个高度亮度相同，从侧面看就是一道道竖直的光线
-  float rays = vnoise(p * uRayScale + vec2(-uTime * uRaySpeed, uTime * uRaySpeed * 0.3));
+  float rays = vnoise(vec2(b.x * uRayScale - uTime * uRaySpeed, b.y * uRayScale * 0.15));
   rays = 0.35 + 0.65 * rays * rays;
-  // 明暗分区：大尺度的低频噪声让一部分天空的光弧亮、一部分暗，光弧断断续续，不会铺满天空
+  // 明暗分区：大尺度的低频噪声把一部分天空完全压暗，其余天空的光弧亮度不变
   // （变量名不用 patch：它是 GLSL ES 3.00 的保留字）
-  float lit = smoothstep(uCoverage, uCoverage + 0.25, fbm(p * 0.12 + vec2(t * 0.05, -t * 0.03)));
+  float lit = smoothstep(uCoverage, uCoverage + 0.3, fbm(p * 0.12 + vec2(t * 0.05, -t * 0.03)));
   // 下边缘高度的起伏：光幕底部不是一条水平线
   float edge = fbm(b * 1.5 + t * 0.4);
   // 弥散光：光弧周围更宽、更淡的一层光
-  float haze = exp(-(d1 * d1) / (width * width * 16.0)) * lit;
-  gl_FragColor = vec4(min(arcs * rays * lit, 1.5), edge, haze, 1.0);
+  float haze = exp(-(d1 * d1) / (uWidth * uWidth * 25.0)) * lit;
+  gl_FragColor = vec4(arcs * rays * lit, edge, haze, 1.0);
 }`;
 
 // ---------- 2. 天空 ----------
@@ -184,8 +179,7 @@ const AuroraSky = ({ state, preset }: { state: SceneState; preset: QualityPreset
         uTime: { value: 0 }, uFocus: { value: cfg.mapFocus },
         uSpeed: { value: cfg.speed }, uRaySpeed: { value: cfg.raySpeed },
         uArcScale: { value: cfg.arcScale }, uArcStretch: { value: cfg.arcStretch },
-        uWarp: { value: cfg.warp }, uWarpScale: { value: cfg.warpScale },
-        uWidth: { value: cfg.width }, uSecondary: { value: cfg.secondary },
+        uWarp: { value: cfg.warp }, uWidth: { value: cfg.width }, uSecondary: { value: cfg.secondary },
         uRayScale: { value: cfg.rayScale }, uCoverage: { value: cfg.coverage },
       },
       vertexShader: mapVertex,
