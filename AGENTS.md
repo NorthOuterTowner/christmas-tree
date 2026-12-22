@@ -122,7 +122,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
 | 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts`。照片用 `ImageBitmapLoader` 在后台线程解码（解码时已翻转，纹理的 `flipY` 必须为 `false`），由 `App.tsx` 在卷轴展开完成后开始加载，经 `Experience` 的 `photos` 属性传入场景 |
 | 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts`。雪在跟随镜头的方框内循环，不固定在树周围 |
-| 极光的形状、颜色、强度、飘动 | `src/config.ts` 的 `CONFIG.aurora`；着色器在 `src/scene/Aurora.tsx`，分两步：极光分布图（水平面上的光弧，条数和位置由 `CONFIG.aurora.arcs` 决定，渲染到 `WebGLRenderTarget`，每 `mapInterval` 帧一次）和天空球（每个像素沿视线取样 `steps` 次，查分布图后按高度上色累加）。分布图的场景不在 R3F 场景里，由 `Aurora` 挂载时自行 `gl.compile`。`domeRadius` 需大于 `OrbitControls` 的 `maxDistance`、小于 `CONFIG.sky.radius`；`maxBrightness` 需低于 Bloom 的 `luminanceThreshold`（0.8），否则会被光晕放大。掉帧时优先调小 `steps` |
+| 极光的形状、颜色、强度、飘动 | `src/config.ts` 的 `CONFIG.aurora`；着色器在 `src/scene/Aurora.tsx`，分两步：极光分布图（水平面上的光弧，为噪声场的等值线，宽度按平面距离 `|n - 等值| / |∇n|` 计算，疏密由 `arcScale` 和 `coverage` 决定，渲染到 `WebGLRenderTarget`，每 `mapInterval` 帧一次）和天空球（每个像素沿视线取样 `steps` 次，查分布图后按高度上色累加）。分布图的场景不在 R3F 场景里，由 `Aurora` 挂载时自行 `gl.compile`。`domeRadius` 需大于 `OrbitControls` 的 `maxDistance`、小于 `CONFIG.sky.radius`；`maxBrightness` 需低于 Bloom 的 `luminanceThreshold`（0.8），否则会被光晕放大。掉帧时优先调小 `steps` |
 | 夜空背景的颜色 | `src/config.ts` 的 `CONFIG.sky`；着色器在 `src/scene/NightSky.tsx`。`radius` 需大于星空外层半径（`CONFIG.stars.radius + depth`），否则星星会被夜空挡住；颜色要保持很暗，远低于 Bloom 阈值 |
 | 星空、树周围的银色闪光点 | `src/config.ts` 的 `CONFIG.stars`、`CONFIG.sparkles`。星空球壳的半径需大于 `Experience.tsx` 中 `OrbitControls` 的 `maxDistance`，否则镜头拉远后画面边缘变黑 |
 | 便签和语音条的外观 | `src/lib/messageCanvas.ts` |
