@@ -90,6 +90,7 @@ uniform float uTime; uniform float uOpacity; uniform float uIntensity; uniform f
 uniform float uFalloff; uniform float uEdge; uniform float uCurl;
 uniform float uPatchScale; uniform float uCoverage; uniform float uRayScale; uniform float uDrift;
 uniform float uWarp; uniform float uSeed;
+uniform float uMaxChannel; uniform float uTipAmount; uniform float uSaturation;
 uniform vec3 uLow; uniform vec3 uMid; uniform vec3 uHigh; uniform vec3 uTip;
 varying vec2 vUv;
 varying vec3 vPos;
@@ -134,23 +135,30 @@ void main() {
   // 体积感：越靠近上缘光幕越"厚"，越往下越薄、越透
   float thickness = mix(0.55, 1.0, smoothstep(0.0, topEdge, h));
 
-  // 颜色四段：底青绿 → 中绿 → 黄绿（上缘）→ 顶紫红。按到上缘的相对高度过渡，并加少量噪声轻微调色；
-  // 紫红只在部分区段出现（tipMask），呈"局部紫红"
-  float k = h / max(topEdge, 1e-3) + snoise(vec3(ring * 2.0, h * 2.0 + t)) * 0.08;
+  // 颜色四段：底部青绿 → 中段绿 → 上缘亮带淡薄荷绿 → 亮带以上局部淡紫。按到上缘的相对高度过渡，并加少量噪声轻微调色。
+  // 淡紫从亮带上方一段距离才开始（k > 1.05），只出现在已经变暗的柔化区，不与最亮的亮带混色
+  // （绿色和紫色在亮处混合会变成灰蓝、灰紫，显得阴森）；只在部分区段出现（tipMask），强度由 uTipAmount 控制
+  float k = h / max(topEdge, 1e-3) + snoise(vec3(ring * 2.0, h * 2.0 + t)) * 0.06;
   vec3 color = uLow;
   color = mix(color, uMid, smoothstep(0.15, 0.55, k));
-  color = mix(color, uHigh, smoothstep(0.65, 0.98, k));
-  float tipMask = smoothstep(0.4, 0.8, snoise(vec3(ring * 1.2, t * 0.7)) * 0.5 + 0.5);
-  color = mix(color, uTip, smoothstep(0.98, 1.15, k) * (0.35 + 0.65 * tipMask));
+  color = mix(color, uHigh, smoothstep(0.75, 1.0, k));
+  float tipMask = smoothstep(0.45, 0.85, snoise(vec3(ring * 1.2, t * 0.7)) * 0.5 + 0.5);
+  color = mix(color, uTip, smoothstep(1.05, 1.3, k) * tipMask * uTipAmount);
+  // 饱和度：稍微向灰度收一点，避免荧光色那种刺眼、发"毒"的绿
+  color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, uSaturation);
 
   // 弥散光：竖条之间一层没有条纹的淡光，衰减更慢，光幕不会只剩一根根光柱
   float diffuse = (d >= 0.0 ? exp(-d * falloff * 0.5) : hang) * 0.25;
 
   float intensity = ((hang * folds + diffuse) * clump + band * 0.8) * bottomFade * topFade * thickness * patches * uIntensity * uOpacity;
   vec3 outColor = color * intensity;
-  // 亮度限制：按亮度整体缩放，保持色相（逐通道截断会让绿色偏黄、紫色偏蓝）
+  // 亮度限制：整体缩放，保持色相（逐通道截断会让绿色偏黄、紫色偏蓝）。两个上限取较小者：
+  //   uMax：亮度上限，保证低于 Bloom 阈值
+  //   uMaxChannel：单个颜色通道的上限。紫色、蓝色的亮度权重低，只按亮度限制时它们能比绿色"浓"好几倍，
+  //   出现一团刺眼的紫光；加上这一条后，紫色不会比绿色更显眼
   float lum = dot(outColor, vec3(0.2126, 0.7152, 0.0722));
-  float scale = min(1.0, uMax / max(lum, 1e-5));
+  float peak = max(max(outColor.r, outColor.g), outColor.b);
+  float scale = min(1.0, min(uMax / max(lum, 1e-5), uMaxChannel / max(peak, 1e-5)));
   gl_FragColor = vec4(outColor * scale, 1.0);
 }`;
 
@@ -175,6 +183,8 @@ export const Aurora = ({ state }: { state: SceneState }) => {
           uIntensity: { value: cfg.intensity * layer.gain },
           // 亮度上限按 gain 分给各层，几层重叠处的总亮度也不超过 maxBrightness（低于 Bloom 阈值）
           uMax: { value: cfg.maxBrightness * layer.gain / totalGain },
+          uMaxChannel: { value: cfg.maxChannel * layer.gain / totalGain },
+          uTipAmount: { value: cfg.tipAmount }, uSaturation: { value: cfg.saturation },
           uFalloff: { value: cfg.falloff }, uEdge: { value: cfg.edge }, uCurl: { value: cfg.curl },
           uPatchScale: { value: cfg.patchScale }, uCoverage: { value: cfg.coverage },
           uRayScale: { value: cfg.rayScale }, uDrift: { value: cfg.drift },
