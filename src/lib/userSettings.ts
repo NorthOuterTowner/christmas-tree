@@ -1,6 +1,6 @@
-// 用户设置的读取与保存。目前只有音量（总音量、是否静音、各类声音的比例），格式见 lib/settingsYaml.ts
+// 用户设置的读取与保存：音量（总音量、是否静音、各类声音的比例）和画面（极光画质），格式见 lib/settingsYaml.ts
 //
-// 启动时读取设置文件：文件不存在、缺少某一项或格式不对时，对应的项使用 CONFIG.volume 的默认值。
+// 启动时读取设置文件：文件不存在、缺少某一项或格式不对时，对应的项使用 CONFIG.volume、CONFIG.aurora.defaultQuality 的默认值。
 // 用户每次调节后（停止调节 SAVE_DELAY_MS 后）把当前的全部设置写回文件。
 //
 // 设置文件存放的位置：
@@ -11,7 +11,9 @@
 import { getVolumeSettings, setVolumeSettings } from './audio';
 import type { AudioChannel } from './audio';
 import { looksLikeHtml } from './assets';
-import { parseYaml, readVolumeSettings, serializeVolumeSettings } from './settingsYaml';
+import { getDisplaySettings, setDisplaySettings } from './displaySettings';
+import type { DisplaySettings } from './displaySettings';
+import { parseYaml, readDisplaySettings, readVolumeSettings, serializeUserSettings } from './settingsYaml';
 
 const DEV_ENDPOINT = '/__user-settings';
 const STORAGE_KEY = 'christmas-tree:user-settings';
@@ -69,7 +71,8 @@ const createStore = (): SettingsStore => {
 let store: SettingsStore | null = null;
 let loadTask: Promise<void> | null = null;    // 实际的读取过程
 let loadReady: Promise<void> | null = null;   // 读取完成或超时
-let changedByUser = false;
+let volumeChangedByUser = false;
+let displayChangedByUser = false;
 let saveTimer: number | null = null;
 
 const writeNow = (urgent = false) => {
@@ -77,7 +80,7 @@ const writeNow = (urgent = false) => {
     window.clearTimeout(saveTimer);
     saveTimer = null;
   }
-  const text = serializeVolumeSettings(getVolumeSettings());
+  const text = serializeUserSettings(getVolumeSettings(), getDisplaySettings());
   // 等读取结束后再写，避免在读到文件之前就用默认值覆盖它
   (loadTask ?? Promise.resolve())
     .then(() => store?.write(text, urgent))
@@ -93,15 +96,22 @@ export const loadUserSettings = () => {
   loadTask = (async () => {
     try {
       const text = await current.read();
-      // 读取期间用户已经调过音量：以用户的调节为准
-      if (text == null || changedByUser) return;
-      const saved = readVolumeSettings(parseYaml(text));
-      const d = getVolumeSettings();
-      setVolumeSettings({
-        master: saved.master ?? d.master,
-        muted: saved.muted ?? d.muted,
-        channels: { ...d.channels, ...saved.channels }
-      });
+      if (text == null) return;
+      const doc = parseYaml(text);
+      // 读取期间用户已经调过某一组设置：这一组以用户的调节为准
+      if (!volumeChangedByUser) {
+        const saved = readVolumeSettings(doc);
+        const d = getVolumeSettings();
+        setVolumeSettings({
+          master: saved.master ?? d.master,
+          muted: saved.muted ?? d.muted,
+          channels: { ...d.channels, ...saved.channels }
+        });
+      }
+      if (!displayChangedByUser) {
+        const saved = readDisplaySettings(doc);
+        setDisplaySettings({ aurora: saved.aurora ?? getDisplaySettings().aurora });
+      }
     } catch (err) {
       console.warn('[settings] 读取设置失败，使用默认值', err);
     }
@@ -120,13 +130,24 @@ export const updateVolumeSettings = (patch: {
   muted?: boolean;
   channels?: Partial<Record<AudioChannel, number>>;
 }) => {
-  changedByUser = true;
+  volumeChangedByUser = true;
   const cur = getVolumeSettings();
   setVolumeSettings({
     master: patch.master ?? cur.master,
     muted: patch.muted ?? cur.muted,
     channels: { ...cur.channels, ...patch.channels }
   });
+  scheduleSave();
+};
+
+// 界面调节画面设置（极光画质）时调用：立即生效，并保存到设置文件
+export const updateDisplaySettings = (patch: Partial<DisplaySettings>) => {
+  displayChangedByUser = true;
+  setDisplaySettings({ ...getDisplaySettings(), ...patch });
+  scheduleSave();
+};
+
+const scheduleSave = () => {
   if (saveTimer !== null) window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => writeNow(), SAVE_DELAY_MS);
 };

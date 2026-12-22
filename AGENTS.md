@@ -62,12 +62,14 @@ src/
 │  ├─ useLetterPages.ts        在隐藏容器中测量内容块高度，计算卷轴信的自动分页
 │  ├─ useAmbience.ts           烟花结束后启动背景音，暴风雪音量跟随树的状态
 │  ├─ useVolumeSettings.ts     在组件中读取当前的音量设置
+│  ├─ useDisplaySettings.ts    在组件中读取当前的画面设置（极光画质）
 │  ├─ useAudioUnlock.ts        首次点击或按键时解锁 AudioContext
 │  ├─ usePerfEvent.ts          在组件中记录性能日志事件
 │  └─ usePreventPageZoom.ts    桌面端阻止整个页面被缩放（双指缩放只作用于 3D 场景）
 ├─ lib/
 │  ├─ assets.ts                读取文件夹清单、读取文本、识别回退的 index.html
 │  ├─ perfLog.ts               性能日志：事件、定时统计，输出到控制台和开发模式的 perf-logs/
+│  ├─ displaySettings.ts       画面设置（极光画质）的当前值与订阅
 │  ├─ audio.ts                 共享 AudioContext、音频解码缓存、音量设置（总音量、静音、各类声音的比例）及其增益节点
 │  ├─ userSettings.ts          用户设置的读取与保存（桌面端 AppData / 开发模式项目文件 / localStorage）
 │  ├─ settingsYaml.ts          用户设置文件（YAML）的解析与生成
@@ -87,7 +89,7 @@ src/
 └─ ui/
    ├─ Hud.tsx                  右下角按钮栏（卷轴快捷按钮、摄像头按钮，样式在 hud.css）、AI 状态文字
    ├─ VolumeControl.tsx        右下角的音量控制（喇叭按钮、悬停弹出的垂直音量轴）
-   ├─ SoundSettings.tsx        右下角的声音设置（齿轮按钮、模态弹窗，样式在 soundSettings.css）
+   ├─ SoundSettings.tsx        右下角的设置（齿轮按钮、模态弹窗：声音比例、极光画质，样式在 soundSettings.css）
    ├─ Fireworks.tsx            开场烟花（样式在 fireworks.css，随机编排在 lib/fireworks.ts）
    └─ ScrollLetter.tsx         启动时左侧展开的羊皮卷信（样式在 scrollLetter.css）
 vite.config.ts                 media-manifest、prune-public-assets 两个构建插件，以及开发模式读写用户设置的 user-settings 插件
@@ -107,7 +109,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 新增或修改手势 | `src/gesture/handTracking.ts` 的 `processFrame`；需要新的共享状态时，同时修改 `src/types.ts` 的 `HandMotion` 和 `handTracking.ts` 的 `createHandMotion` |
 | 手势触发的场景效果 | 读取 `handMotion.current` 的场景组件，例如 `PhotoOrnaments.tsx`、`MessageCard.tsx`、`useGestureCamera.ts` |
 | 摄像头、模型加载、调试画面 | `src/gesture/GestureController.tsx`；模型加载和识别在识别线程 `src/gesture/gestureWorker.ts` 中进行（GPU 初始化失败时改用 CPU），同一时间只识别一帧，结果回来后再发送最新画面。判断摄像头是否送来新画面用 `totalVideoFrames`（`currentTime` 对摄像头画面随时间连续增长，不能用来判断），超过 200ms 不变时退回 `currentTime`。摄像头请求的分辨率和帧率在 `CONFIG.gesture.camera`。识别线程是 module worker，MediaPipe 依赖的 `importScripts` 不可用，由 `preloadLoader` 预先加载运行时脚本代替；`vite.config.ts` 的 `worker.format` 需保持 `'es'`。调试画面在左上角，圣诞外框的样式在 `src/gesture/cameraFrame.css`。隐藏时 video 仍需保留在页面中（1px、透明），否则识别会停止 |
-| 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；后期处理的抗锯齿倍数在 `CONFIG.render.multisampling`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE` |
+| 相机位置、自动旋转、缩放范围、灯光、后期处理 | `src/scene/Experience.tsx`；后期处理的抗锯齿倍数在 `CONFIG.render.multisampling`；俯仰上下限在 `src/config.ts` 的 `MIN_POLAR_ANGLE`、`MAX_POLAR_ANGLE`；此外镜头不能低于地面（树底 `CONFIG.tree.offsetY + CONFIG.presents.floorY`，再加 `CONFIG.view.minEyeHeight`），`useGestureCamera.ts` 每帧按镜头距离算出俯仰下限并写入 `controls.maxPolarAngle`。极光和夜空的地平线都按镜头所在高度计算，镜头低于地面时极光会落到树底以下 |
 | 树叶粒子（星云、枝尖嫩芽、金色光点）的颜色、闪烁、大小、亮度 | `src/config.ts` 的 `CONFIG.foliage`；着色器在 `src/scene/Foliage.tsx` |
 | 冷杉枝条的数量、下垂、颜色、亮度、飘散与溶解 | `src/config.ts` 的 `CONFIG.branches`；排布在 `src/lib/treeBranches.ts`，造型和针叶贴图在 `src/lib/branchGeometry.ts`，材质、飘散和溶解着色器在 `src/scene/TreeBranches.tsx`。枝条有自己的进度（`dissolveSpeed`），比树叶粒子的 `CONFIG.foliage.morphSpeed` 慢 |
 | 树底的礼物堆 | 位置、大小、颜色、叠放关系在 `src/config.ts` 的 `CONFIG.presents`（固定写好，不随机）；绘制在 `src/scene/PresentPiles.tsx`，造型与树上的礼物盒共用 `lib/ornamentGeometry.ts` 的 `createGiftGeometries` |
@@ -120,7 +122,7 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 照片的排列、飞出展示的效果 | `src/scene/PhotoOrnaments.tsx`，展示参数在 `CONFIG.focus` |
 | 照片的加载规则（哪张是 top、失败处理） | `src/hooks/usePhotos.ts`。照片用 `ImageBitmapLoader` 在后台线程解码（解码时已翻转，纹理的 `flipY` 必须为 `false`），由 `App.tsx` 在卷轴展开完成后开始加载，经 `Experience` 的 `photos` 属性传入场景 |
 | 下雪的数量、速度、飘动、亮度、范围 | `src/config.ts` 的 `CONFIG.snow`；下落和飘动的着色器在 `src/scene/Snowfall.tsx`，雪花形状在 `src/lib/snowflakeTexture.ts`。雪在跟随镜头的方框内循环，不固定在树周围 |
-| 极光的形状、颜色、强度、飘动 | `src/config.ts` 的 `CONFIG.aurora`；着色器在 `src/scene/Aurora.tsx`，分两步：极光分布图（水平面上的光弧，渲染到 `WebGLRenderTarget`，每 `mapInterval` 帧一次）和天空球（每个像素沿视线取样 `steps` 次，查分布图后按高度上色累加）。分布图的场景不在 R3F 场景里，由 `Aurora` 挂载时自行 `gl.compile`。`domeRadius` 需大于 `OrbitControls` 的 `maxDistance`、小于 `CONFIG.sky.radius`；`maxBrightness` 需低于 Bloom 的 `luminanceThreshold`（0.8），否则会被光晕放大。掉帧时优先调小 `steps` |
+| 极光的形状、颜色、强度、飘动 | `src/config.ts` 的 `CONFIG.aurora`；着色器在 `src/scene/Aurora.tsx`，分两步：极光分布图（水平面上的光弧，条数和位置由 `CONFIG.aurora.arcs` 决定，渲染到 `WebGLRenderTarget`，每 `mapInterval` 帧一次）和天空球（每个像素沿视线取样 `steps` 次，查分布图后按高度上色累加）。分布图的场景不在 R3F 场景里，由 `Aurora` 挂载时自行 `gl.compile`。`domeRadius` 需大于 `OrbitControls` 的 `maxDistance`、小于 `CONFIG.sky.radius`；`maxBrightness` 需低于 Bloom 的 `luminanceThreshold`（0.8），否则会被光晕放大。掉帧时优先调小 `steps` |
 | 夜空背景的颜色 | `src/config.ts` 的 `CONFIG.sky`；着色器在 `src/scene/NightSky.tsx`。`radius` 需大于星空外层半径（`CONFIG.stars.radius + depth`），否则星星会被夜空挡住；颜色要保持很暗，远低于 Bloom 阈值 |
 | 星空、树周围的银色闪光点 | `src/config.ts` 的 `CONFIG.stars`、`CONFIG.sparkles`。星空球壳的半径需大于 `Experience.tsx` 中 `OrbitControls` 的 `maxDistance`，否则镜头拉远后画面边缘变黑 |
 | 便签和语音条的外观 | `src/lib/messageCanvas.ts` |
@@ -131,7 +133,8 @@ package-scripts/               打包脚本：package.ps1 及对应不同参数�
 | 音量控制 | 界面在 `src/ui/VolumeControl.tsx`，样式在 `src/ui/hud.css`，默认值在 `CONFIG.volume`；音量状态和增益节点在 `src/lib/audio.ts`。新增的声音必须连到 `getAudioOutput(分类)` 而不是 `ctx.destination`，否则不受音量控制。界面调节音量要调用 `src/lib/userSettings.ts` 的 `updateVolumeSettings`（会保存），不要直接调用 `audio.ts` 的 `setVolumeSettings`（不保存） |
 | 用户设置的保存位置与格式 | 读写在 `src/lib/userSettings.ts`，YAML 格式在 `src/lib/settingsYaml.ts`。桌面端由 `src-tauri/src/main.rs` 的 `load_settings` / `save_settings` 读写 `%APPDATA%\com.christmastree.desktop\settings.yaml`（前端通过 `tauri.conf.json` 的 `withGlobalTauri` 调用）；开发模式由 `vite.config.ts` 的 user-settings 插件读写项目根目录的 `user-settings.yaml`；其余情况写 localStorage。新增设置项时同时修改 `settingsYaml.ts` 的读取与生成、`README.md` 的声音一节 |
 | 背景音（暴风雪、圣诞音乐）、羊皮纸音效 | 文件和淡入淡出时长在 `CONFIG.sounds`，播放逻辑在 `src/lib/sounds.ts`；启动时机和暴风雪跟随树的状态在 `src/hooks/useAmbience.ts`（由 `App.tsx` 调用）；羊皮纸在 `ScrollLetter.tsx` 的 `onAnimationStart` 中触发 |
-| 声音设置弹窗（各类声音的比例） | 界面在 `src/ui/SoundSettings.tsx`、`src/ui/soundSettings.css`，默认比例在 `CONFIG.volume.channels`；比例作用在 `src/lib/audio.ts` 的分类增益上，实际音量 = 总音量 × 比例。分类由 `CONFIG.volume.channels` 的键决定（`AudioChannel`），新增分类时同时修改 `SoundSettings.tsx` 的 `CHANNELS` 和 `settingsYaml.ts` 的 `CHANNEL_NOTES` |
+| 极光画质（无极光 / 中等 / 完全体） | 各档参数和默认档在 `CONFIG.aurora.quality`、`defaultQuality`；当前选择在 `src/lib/displaySettings.ts`，组件中用 `src/hooks/useDisplaySettings.ts` 读取；界面在设置弹窗 `src/ui/SoundSettings.tsx` 的"画面"一栏，调节要调用 `src/lib/userSettings.ts` 的 `updateDisplaySettings`（会保存，存在设置文件的 `display` 分组）。`Aurora.tsx` 按画质以 `key` 重新挂载 `AuroraSky`，`off` 时不创建任何资源。新增画面设置项时同时修改 `DisplaySettings`、`settingsYaml.ts` 的 `readDisplaySettings` 与 `serializeUserSettings` |
+| 设置弹窗（各类声音的比例） | 界面在 `src/ui/SoundSettings.tsx`、`src/ui/soundSettings.css`，默认比例在 `CONFIG.volume.channels`；比例作用在 `src/lib/audio.ts` 的分类增益上，实际音量 = 总音量 × 比例。分类由 `CONFIG.volume.channels` 的键决定（`AudioChannel`），新增分类时同时修改 `SoundSettings.tsx` 的 `CHANNELS` 和 `settingsYaml.ts` 的 `CHANNEL_NOTES` |
 | 卷轴信的外观、展开动画、翻页动画 | `src/ui/ScrollLetter.tsx`、`src/ui/scrollLetter.css`，参数在 `CONFIG.letter`。展开 / 收起时 `scroll-letter__sheet-wrap` 带着裁剪窗口和下端纸卷一起平移，内层反向平移使信纸不动；所有页排在同一张长纸 `scroll-letter__paper` 上，翻页时整张纸在两道卷边之间滚动一页；两道卷边同时按 `curl.windGrow` 变粗 / 变细。卷分三层：底层轮廓、可转动的卷面 `scroll-letter__roll-surface`（纸纹和纸边线画在一条长纸纹上，翻页时 `roll-tex` 平移，展开 / 收起时下端纸卷的 `roll-unwind` 平移）、顶层明暗；明暗不随转动移动 |
 | 信末尾的按钮、右侧卷轴（功能说明、开发日志） | 按钮文字和内容在 `src/lib/letterGuide.ts`；各卷轴末尾的按钮在 `LETTER_MENUS`；切换流程在 `src/App.tsx` 的 `activeScroll`（当前卷轴收起后再挂载目标卷轴，右侧卷轴为 `side="right" variant="panel"`）。新增提交后在 `DEVLOG` 末尾追加一行 |
 | 卷轴信的内容格式 | `src/lib/letter.ts` 的 `LetterContent` 与 `loadLetter`，同时修改 `README.md` 的卷轴信一节。内容本身在 `public/letter.json`，不要写进代码或 `config.ts` |

@@ -47,7 +47,7 @@ export const Experience = ({ sceneState, handMotion, handActive, photos }: Props
       <pointLight position={[-30, 10, -30]} intensity={50} color={CONFIG.colors.gold} />
       <pointLight position={[0, -20, 10]} intensity={30} color="#ffffff" />
 
-      <group position={[0, -6, 0]}>
+      <group position={[0, CONFIG.tree.offsetY, 0]}>
         <TreeBranches state={sceneState} />
         <PresentPiles state={sceneState} />
         <Foliage state={sceneState} />

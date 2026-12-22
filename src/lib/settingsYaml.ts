@@ -1,9 +1,12 @@
-// 用户设置文件（YAML）的读写。设置文件只有"分组 → 键: 值"两层，值为数字或 true / false，
+// 用户设置文件（YAML）的读写，分 volume（音量）和 display（画面）两组。
+// 设置文件只有"分组 → 键: 值"两层，值为数字、true / false 或不带空格的单词，
 // 这里只实现这部分 YAML 语法，不引入完整的 YAML 库：
 //   - 支持 # 注释、空行、两层缩进的映射
 //   - 不支持的写法（列表、行内 {}、多行字符串等）所在的行会被跳过，对应的设置使用默认值
 import { AUDIO_CHANNELS, gainToSlider } from './audio';
 import type { AudioChannel, VolumeSettings } from './audio';
+import { isAuroraQuality } from './displaySettings';
+import type { DisplaySettings } from './displaySettings';
 
 type Scalar = number | boolean | string;
 
@@ -73,22 +76,40 @@ const CHANNEL_NOTES: Record<AudioChannel, string> = {
   voice: '语音条'
 };
 
+// 从设置文件中取出画面设置；缺少或格式不对的项不出现在结果中，由调用方用默认值补齐
+export const readDisplaySettings = (doc: YamlDoc): Partial<DisplaySettings> => {
+  const d = doc.display ?? {};
+  return { aurora: isAuroraQuality(d.aurora) ? d.aurora : undefined };
+};
+
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
-export const serializeVolumeSettings = (s: VolumeSettings) => {
-  const rows: [string, string, string][] = [
-    ['scale', VOLUME_SCALE, '音量按听感变化；没有这一项时按旧版的线性增益读取并换算'],
-    ['master', fmt(s.master), '总音量（右下角的喇叭）'],
-    ['muted', String(s.muted), '是否静音，与总音量分开保存，取消静音后回到原来的总音量'],
-    ...AUDIO_CHANNELS.map((c): [string, string, string] => [c, fmt(s.channels[c]), CHANNEL_NOTES[c]])
-  ];
+type Row = [string, string, string];
+
+// 一个分组：键、值、行尾说明对齐
+const section = (name: string, rows: Row[]) => {
   const width = Math.max(...rows.map(([k, v]) => k.length + v.length + 2));
+  return [`${name}:`, ...rows.map(([k, v, note]) => `  ${`${k}: ${v}`.padEnd(width)}  # ${note}`)];
+};
+
+export const serializeUserSettings = (volume: VolumeSettings, display: DisplaySettings) => {
+  const volumeRows: Row[] = [
+    ['scale', VOLUME_SCALE, '音量按听感变化；没有这一项时按旧版的线性增益读取并换算'],
+    ['master', fmt(volume.master), '总音量（右下角的喇叭）'],
+    ['muted', String(volume.muted), '是否静音，与总音量分开保存，取消静音后回到原来的总音量'],
+    ...AUDIO_CHANNELS.map((c): Row => [c, fmt(volume.channels[c]), CHANNEL_NOTES[c]])
+  ];
+  const displayRows: Row[] = [
+    ['aurora', display.aurora, '极光画质：off 不显示，medium 中等，full 完全体（配置较低的电脑选 off 或 medium）']
+  ];
   return [
-    '# 圣诞树的用户设置，由应用在调节音量后自动写入。',
-    '# 可以手动修改；缺少的项或格式不对的项使用 src/config.ts 中 CONFIG.volume 的默认值。',
+    '# 圣诞树的用户设置，由应用在调节后自动写入。',
+    '# 可以手动修改；缺少的项或格式不对的项使用 src/config.ts 中的默认值（CONFIG.volume、CONFIG.aurora.defaultQuality）。',
     '# 音量取值 0~1，表示听起来的响度：听到的响度 ≈ master × 该类声音的比例（muted 为 true 时为 0）',
-    'volume:',
-    ...rows.map(([k, v, note]) => `  ${`${k}: ${v}`.padEnd(width)}  # ${note}`),
+    ...section('volume', volumeRows),
+    '',
+    '# 画面设置',
+    ...section('display', displayRows),
     ''
   ].join('\n');
 };

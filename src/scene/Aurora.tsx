@@ -18,6 +18,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MathUtils } from 'three';
 import { CONFIG } from '../config';
+import { useDisplaySettings } from '../hooks/useDisplaySettings';
+import { usePerfEvent } from '../hooks/usePerfEvent';
 import type { SceneState } from '../types';
 
 // 分布图的非线性映射：水平面上的点 p ↔ 图上的坐标 uv。
@@ -47,36 +49,46 @@ const mapVertex = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+// 光弧的条数固定（CONFIG.aurora.arcs），每条是一条大致沿东西方向（x）延伸、横跨整个天空的弯曲光带：
+// 真实极光通常只有一两条、两三条光弧横过天空，其余天空是暗的。
+// （上一版用噪声场的等值线生成光弧，等值线遍布整个平面，天空经常被铺满）
 const mapFragment = `
 uniform float uTime; uniform float uSpeed; uniform float uRaySpeed;
-uniform float uArcScale; uniform float uArcStretch; uniform float uWarp; uniform float uWidth;
-uniform float uRayScale; uniform float uCoverage;
+uniform vec3 uArcs[ARC_COUNT]; // 每条光弧：x 为南北方向的位置，y 为宽度，z 为亮度
+uniform float uMeander; uniform float uFold; uniform float uRayScale; uniform float uCoverage;
 varying vec2 vUv;
 ${mappingGlsl}
 ${noiseGlsl}
 void main() {
   vec2 p = uvToPlane(vUv);
   float t = uTime * uSpeed;
-  // 光弧大致沿东西方向（x）延伸：x 方向压缩后，噪声的等值线在 x 方向拉长
-  vec2 a = vec2(p.x * uArcStretch, p.y);
-  // 域扭曲：用两组低频噪声把坐标扭一下，光弧因此大幅弯折、卷曲，像真实极光的褶皱和涡旋
-  vec2 w = vec2(fbm(a * 0.5 + vec2(t * 0.3, 0.0)), fbm(a * 0.5 + vec2(5.2, 1.3) - t * 0.2));
-  vec2 b = a + (w - 0.5) * uWarp;
-  // 光弧：噪声场的等值线。主光弧在 0.5，次一级的光弧在 0.4（出现得少一些、窄一些）
-  float n = fbm(b * uArcScale + vec2(0.0, t * 0.15));
-  float d1 = abs(n - 0.5); float d2 = abs(n - 0.4);
-  float arcs = exp(-(d1 * d1) / (uWidth * uWidth)) + 0.6 * exp(-(d2 * d2) / (uWidth * uWidth * 0.64));
-  // 竖直光线：沿光弧方向（x）变化的细噪声，并随时间沿光弧移动、闪动。
-  // 同一水平位置在各个高度亮度相同，从侧面看就是一道道竖直的光线
-  float rays = vnoise(vec2(b.x * uRayScale - uTime * uRaySpeed, b.y * uRayScale * 0.15));
-  rays = 0.35 + 0.65 * rays * rays;
-  // 明暗分区：大尺度的低频噪声让一部分天空亮、一部分暗，极光不会均匀铺满
-  float patches = smoothstep(uCoverage, uCoverage + 0.3, fbm(p * 0.12 + vec2(t * 0.05, -t * 0.03)));
-  // 下边缘高度的起伏：光幕底部不是一条水平线
-  float edge = fbm(b * 1.5 + t * 0.4);
-  // 弥散光：光弧周围更宽、更淡的一层光
-  float haze = exp(-(d1 * d1) / (uWidth * uWidth * 25.0)) * patches;
-  gl_FragColor = vec4(arcs * rays * patches, edge, haze, 1.0);
+  float density = 0.0; float haze = 0.0;
+  float edge = 0.0; float nearest = 1e9;
+  for (int k = 0; k < ARC_COUNT; k++) {
+    vec3 arc = uArcs[k];
+    float seed = float(k) * 7.31;
+    // 光弧的走向：沿东西方向缓慢蜿蜒（大弯），再叠加较密的小褶皱，随时间慢慢变形
+    float meander = (fbm(vec2(p.x * 0.12, seed + t * 0.2)) - 0.5) * uMeander
+                  + (fbm(vec2(p.x * 0.6, seed * 3.1 + t * 0.5)) - 0.5) * uFold;
+    // 默认镜头朝 -z 方向看树，树后方的天空是 -z，所以南北位置取 -p.y：offset 为正时光弧在树后方
+    float d = abs(-p.y - arc.x - meander);
+    // 宽度沿光弧变化：有的地方宽而散，有的地方窄而亮
+    float width = arc.y * (0.6 + 0.8 * fbm(vec2(p.x * 0.3, seed + 11.0 + t * 0.3)));
+    float band = exp(-(d * d) / (width * width));
+    // 沿光弧方向的明暗：一段亮、一段暗，光弧不会从头亮到尾
+    // （变量名不用 patch：它是 GLSL ES 3.00 的保留字）
+    float lit = smoothstep(uCoverage, uCoverage + 0.3, fbm(vec2(p.x * 0.07 + seed * 13.0, t * 0.3)));
+    // 竖直光线：沿光弧方向（x）变化的细噪声，并随时间沿光弧移动、闪动。
+    // 同一水平位置在各个高度亮度相同，从侧面看就是一道道竖直的光线
+    float rays = vnoise(vec2(p.x * uRayScale - uTime * uRaySpeed + seed, d * 3.0));
+    rays = 0.35 + 0.65 * rays * rays;
+    density += band * rays * lit * arc.z;
+    // 弥散光：光弧周围更宽、更淡的一层光
+    haze += exp(-(d * d) / (width * width * 16.0)) * lit * arc.z;
+    // 下边缘高度的起伏：取离这一点最近的光弧
+    if (d < nearest) { nearest = d; edge = fbm(vec2(p.x * 0.8, seed * 2.0 + t * 0.4)); }
+  }
+  gl_FragColor = vec4(min(density, 1.5), edge, min(haze, 1.0), 1.0);
 }`;
 
 // ---------- 2. 天空 ----------
@@ -140,7 +152,18 @@ void main() {
   gl_FragColor = vec4(outColor * scale, 1.0);
 }`;
 
+type QualityPreset = { steps: number; mapSize: number; mapInterval: number };
+
+// 画质由用户在设置弹窗中选择（lib/displaySettings.ts）。不显示时不创建任何资源；
+// 切换画质时以 key 重新挂载 AuroraSky，旧的分布图、材质随卸载释放，新的从淡入开始
 export const Aurora = ({ state }: { state: SceneState }) => {
+  const quality = useDisplaySettings().aurora;
+  usePerfEvent(`极光：画质 ${quality}`);
+  if (quality === 'off') return null;
+  return <AuroraSky key={quality} state={state} preset={CONFIG.aurora.quality[quality]} />;
+};
+
+const AuroraSky = ({ state, preset }: { state: SceneState; preset: QualityPreset }) => {
   const gl = useThree(s => s.gl);
   const opacity = useRef(0);
   const frame = useRef(0);
@@ -149,18 +172,19 @@ export const Aurora = ({ state }: { state: SceneState }) => {
     const cfg = CONFIG.aurora;
 
     // 极光分布图：单独的场景，一个铺满画面的平面，用正交相机渲染到 renderTarget
-    const renderTarget = new THREE.WebGLRenderTarget(cfg.mapSize, cfg.mapSize, {
+    const renderTarget = new THREE.WebGLRenderTarget(preset.mapSize, preset.mapSize, {
       type: THREE.HalfFloatType, // 半精度浮点：暗处的渐变不会出现色阶
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
       wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping,
       depthBuffer: false, generateMipmaps: false,
     });
     const mapMaterial = new THREE.ShaderMaterial({
+      defines: { ARC_COUNT: Math.max(1, cfg.arcs.length) },
       uniforms: {
         uTime: { value: 0 }, uFocus: { value: cfg.mapFocus },
         uSpeed: { value: cfg.speed }, uRaySpeed: { value: cfg.raySpeed },
-        uArcScale: { value: cfg.arcScale }, uArcStretch: { value: cfg.arcStretch },
-        uWarp: { value: cfg.warp }, uWidth: { value: cfg.width },
+        uArcs: { value: (cfg.arcs.length ? cfg.arcs : [{ offset: 0, width: 0, brightness: 0 }]).map(a => new THREE.Vector3(a.offset, a.width, a.brightness)) },
+        uMeander: { value: cfg.meander }, uFold: { value: cfg.fold },
         uRayScale: { value: cfg.rayScale }, uCoverage: { value: cfg.coverage },
       },
       vertexShader: mapVertex,
@@ -177,7 +201,7 @@ export const Aurora = ({ state }: { state: SceneState }) => {
     // 天空：包住整个场景的大球，从内侧看
     const skyGeometry = new THREE.SphereGeometry(cfg.domeRadius, 48, 24);
     const skyMaterial = new THREE.ShaderMaterial({
-      defines: { STEPS: Math.max(4, Math.round(cfg.steps)) },
+      defines: { STEPS: Math.max(4, Math.round(preset.steps)) },
       uniforms: {
         uMap: { value: renderTarget.texture }, uOpacity: { value: 0 }, uFocus: { value: cfg.mapFocus },
         uThickness: { value: cfg.thickness }, uMaxPath: { value: cfg.maxPath }, uHorizonFade: { value: cfg.horizonFade },
@@ -201,7 +225,7 @@ export const Aurora = ({ state }: { state: SceneState }) => {
     sky.visible = false;
 
     return { renderTarget, mapMaterial, mapGeometry, mapScene, mapCamera, skyGeometry, skyMaterial, sky };
-  }, []);
+  }, [preset]);
 
   // 分布图的场景不在 R3F 的场景里，SceneWarmup 预编译不到：挂载时（场景还没开始渲染）先编译一次，
   // 首次聚合时不会因为编译着色器卡一下
@@ -223,7 +247,7 @@ export const Aurora = ({ state }: { state: SceneState }) => {
     parts.skyMaterial.uniforms.uOpacity.value = opacity.current;
 
     // 每隔 mapInterval 帧更新一次分布图；刚出现时（frame 为 0）立即更新
-    if (frame.current % Math.max(1, CONFIG.aurora.mapInterval) === 0) {
+    if (frame.current % Math.max(1, preset.mapInterval) === 0) {
       parts.mapMaterial.uniforms.uTime.value = stateObj.clock.elapsedTime;
       const previous = gl.getRenderTarget();
       gl.setRenderTarget(parts.renderTarget);

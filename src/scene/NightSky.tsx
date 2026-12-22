@@ -6,20 +6,22 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 
 const vertexShader = `
-varying vec3 vDir;
+varying vec3 vWorld;
 void main() {
-  vDir = normalize(position); // 球心在原点，顶点方向即视线方向（镜头离原点最远 120，远小于球的半径）
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  gl_Position = projectionMatrix * viewMatrix * world;
 }`;
 
 const fragmentShader = `
 uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uNadir;
 uniform float uGlowHeight; uniform float uDither;
-varying vec3 vDir;
+varying vec3 vWorld;
 // 屏幕坐标的伪随机数，用于抖动
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
-  float y = vDir.y;
+  // 视线方向从镜头出发：地平线就是镜头所在的高度（视线水平的方向），与极光（Aurora.tsx）一致
+  float y = normalize(vWorld - cameraPosition).y;
   // 地平线以上：地平线最亮，往天顶逐渐变暗（uGlowHeight 为地平线光晕的高度）
   vec3 color = mix(uHorizon, uZenith, pow(smoothstep(0.0, uGlowHeight, y), 0.7));
   // 地平线以下：逐渐压暗，看不到明显的分界线

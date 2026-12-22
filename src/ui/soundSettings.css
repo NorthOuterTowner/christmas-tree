@@ -1,4 +1,4 @@
-/* 声音设置：齿轮按钮沿用 hud.css 中的 .hud-scroll-btn / .hud-volume__btn，这里是图标和模态弹窗 */
+/* 设置（声音、画面）：齿轮按钮沿用 hud.css 中的 .hud-scroll-btn / .hud-volume__btn，这里是图标和模态弹窗 */
 
 /* ---------- 齿轮图标 ---------- */
 .sound-settings__gear-teeth rect {
@@ -58,10 +58,74 @@
 }
 
 .sound-settings__hint {
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   font-size: 12px;
   text-align: center;
   opacity: 0.7;
+}
+
+/* 分组标题（声音、画面）：两侧一道细墨线 */
+.sound-settings__section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 2px;
+  font-size: 15px;
+  font-weight: normal;
+  letter-spacing: 2px;
+  color: #5a2a0e;
+}
+.sound-settings__section::before,
+.sound-settings__section::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(90, 51, 21, 0.4);
+}
+.sound-settings__note {
+  margin: 0 0 12px;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.7;
+}
+
+/* 三选一（极光画质）：一排相连的小按钮，选中的为深红色 */
+.sound-settings__choices {
+  grid-column: 1 / -1;
+  display: flex;
+  border: 1px solid rgba(90, 51, 21, 0.6);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.sound-settings__choice {
+  flex: 1;
+  padding: 5px 0;
+  border: none;
+  border-left: 1px solid rgba(90, 51, 21, 0.4);
+  background: rgba(240, 222, 180, 0.6);
+  color: #3b2412;
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.sound-settings__choice:first-child {
+  border-left: none;
+}
+.sound-settings__choice:hover {
+  background: rgba(169, 28, 40, 0.18);
+}
+.sound-settings__choice.is-checked {
+  background: linear-gradient(to bottom, #a91c28, #5e0a12);
+  color: #f5e6c3;
+}
+.sound-settings__choice:focus {
+  outline: none;
+}
+.sound-settings__choice:focus-visible {
+  outline: 2px solid #8b1a1a;
+  outline-offset: -3px;
 }
 
 /* 每一项：第一行为名称和百分比，第二行为滑块 */

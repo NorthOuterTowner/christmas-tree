@@ -20,6 +20,16 @@ export const useGestureCamera = (
     if (!controls) return;
     const motion = handMotion.current;
 
+    // 镜头不低于地面：镜头在以 target 为球心、半径 distance 的球面上，高度 = target.y + distance × cos(俯仰角)。
+    // 由"高度 ≥ 地面 + minEyeHeight"求出俯仰角的上限，和固定的 MAX_POLAR_ANGLE 取较小者。
+    // 拉远镜头时上限随之收紧，OrbitControls 在下一次 update 时把镜头抬上来；鼠标、手势、自动旋转都受这个限制
+    const target = controls.target as THREE.Vector3;
+    const distance = rootState.camera.position.distanceTo(target);
+    const minY = CONFIG.tree.offsetY + CONFIG.presents.floorY + CONFIG.view.minEyeHeight;
+    const groundLimit = distance > 1e-3 ? Math.acos(MathUtils.clamp((minY - target.y) / distance, -1, 1)) : MAX_POLAR_ANGLE;
+    const maxPolar = Math.max(MIN_POLAR_ANGLE, Math.min(MAX_POLAR_ANGLE, groundLimit));
+    controls.maxPolarAngle = maxPolar;
+
     const { friction, maxRotateSpeed, maxTiltSpeed } = CONFIG.gesture;
     const dt = Math.min(delta, 0.1); // 防止切后台回来时 delta 过大导致跳变
 
@@ -40,8 +50,8 @@ export const useGestureCamera = (
     spherical.theta += dAz;
     const nextPhi = spherical.phi + dPolar;
     // 撞到俯仰上下限时停止俯仰方向的惯性，避免"卡在边界上持续发力"
-    if (nextPhi <= MIN_POLAR_ANGLE || nextPhi >= MAX_POLAR_ANGLE) motion.velPolar = 0;
-    spherical.phi = MathUtils.clamp(nextPhi, MIN_POLAR_ANGLE, MAX_POLAR_ANGLE);
+    if (nextPhi <= MIN_POLAR_ANGLE || nextPhi >= maxPolar) motion.velPolar = 0;
+    spherical.phi = MathUtils.clamp(nextPhi, MIN_POLAR_ANGLE, maxPolar);
     spherical.makeSafe();
     offset.setFromSpherical(spherical);
     camera.position.copy(controls.target).add(offset);
